@@ -328,6 +328,8 @@ const until = (u) => u.replace(/^hoy$/, 'today').replace(/^hasta las? /, 'until 
 /** [regular expression over the one-line Spanish text, English (with $1…) or a function of the parts]. */
 export const EN_PATTERNS = [
   // ---- Tickets (Soporte IT) ----
+  [/^La app lo calcula (desde que lo recibiste|desde que se empezó a atender) \((.+)\) hasta que lo cierras(?: = (.+))?\. Si se quedó abierto después de terminar, escribe el tiempo real\.$/,
+    (since, at, total) => `The app counts it ${since === 'desde que lo recibiste' ? 'from when you received it' : 'from when it started being attended'} (${at}) until you close it${total ? ` = ${total}` : ''}. If it stayed open after the work was done, write the real time.`],
   [/^Ticket #(\d+) · (.+)$/, (n, what) => `Ticket #${n} · ${what}`],
   [/^Ticket #(\d+) generado\. Le avisamos a (.+)\.$/, 'Ticket #$1 created. We notified $2.'],
   [/^Ticket #(\d+) registrado$/, 'Ticket #$1 entered'],

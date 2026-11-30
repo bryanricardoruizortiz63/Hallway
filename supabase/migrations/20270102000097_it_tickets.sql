@@ -3,8 +3,9 @@
 --      never repeats, even after the school year's records are deleted.
 --   2. Who goes: whoever attends it goes to the room («Voy al salón», as before) or asks the teacher, or a student the
 --      teacher sends, to come to the office («Que venga a la oficina» → «Llegó a la oficina»).
---   3. Closing a ticket says what was done (required) and how long it took (minutes, required): the ticket keeps when
---      the work started, how long it took and what was done. What was done can be changed later; every change stays
+--   3. Closing a ticket says what was done (required) and how long it took (minutes, required; the app fills it in
+--      from when the ticket was received until it's closed, and it can be changed): the ticket keeps when the work
+--      started (that many minutes before closing), how long it took and what was done. What was done can be changed later; every change stays
 --      in the ticket's history.
 --   4. A ticket entered by hand (manual): for whoever couldn't ask in the app, or a situation that came another way
 --      (a parent who wrote an email, a phone call…). It says who entered it, how it came (email, phone, in person,
@@ -30,7 +31,7 @@ alter table public.service_requests
   add column if not exists visitor text check (visitor in ('teacher', 'student')),
   -- When the work started and how long it took (minutes).
   add column if not exists started_at timestamptz,
-  add column if not exists work_minutes integer check (work_minutes between 1 and 1440);
+  add column if not exists work_minutes integer check (work_minutes between 1 and 10080);
 
 create unique index if not exists service_requests_ticket_no on public.service_requests (service_id, ticket_no)
   where ticket_no is not null;
@@ -441,8 +442,7 @@ $$;
 
 /**
  * Closes a ticket as «Resuelto» (attended) or «Necesita seguimiento» (referred), with what was done (required) and how
- * long it took, in minutes (required). The work started when they arrived at the office, when whoever attends it went
- * on the way, or else that many minutes before closing.
+ * long it took, in minutes (required, up to 7 days). The work started that many minutes before closing.
  */
 create or replace function public.close_ticket(p_id bigint, p_outcome text, p_resolution text, p_minutes int)
 returns public.service_requests
@@ -459,14 +459,14 @@ begin
   select * into s from public.school_services x where x.id = r.service_id;
   if s.mode <> 'support' or not (private.roles_of(me) && s.roles) then raise exception 'Lo cierra %.', s.name; end if;
   if v_text is null then raise exception 'Escribe qué se realizó.'; end if;
-  if p_minutes is null or p_minutes not between 1 and 1440 then
-    raise exception 'Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).';
+  if p_minutes is null or p_minutes not between 1 and 10080 then
+    raise exception 'Escribe cuánto tiempo tomó, en minutos (de 1 a 10080).';
   end if;
   perform public.advance_turn(p_id, 'finish', p_outcome);
   update public.service_request_details set resolution = v_text where request_id = r.id;
   update public.service_requests
   set work_minutes = p_minutes,
-    started_at = coalesce(started_at, arrived_at, on_the_way_at, closed_at - make_interval(mins => p_minutes))
+    started_at = closed_at - make_interval(mins => p_minutes)
   where id = r.id
   returning * into r;
   perform private.add_turn_event(r, me.id, me.full_name, 'work',
@@ -513,13 +513,13 @@ begin
   if r.id is null or not private.serves(r.service_id) or not private.is_support(r.service_id) then
     raise exception 'No se encontró el ticket.';
   end if;
-  if p_minutes is null or p_minutes not between 1 and 1440 then
-    raise exception 'Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).';
+  if p_minutes is null or p_minutes not between 1 and 10080 then
+    raise exception 'Escribe cuánto tiempo tomó, en minutos (de 1 a 10080).';
   end if;
   if r.status <> 'done' then raise exception 'El tiempo se anota al cerrar el ticket.'; end if;
   if r.work_minutes is not distinct from p_minutes then return; end if;
   update public.service_requests set work_minutes = p_minutes,
-    started_at = coalesce(started_at, arrived_at, on_the_way_at, closed_at - make_interval(mins => p_minutes))
+    started_at = closed_at - make_interval(mins => p_minutes)
   where id = r.id;
   perform private.add_turn_event(r, me.id, me.full_name, 'work',
     format('Cambió el tiempo de trabajo: %s → %s min', coalesce(r.work_minutes::text, '—'), p_minutes));
@@ -581,8 +581,8 @@ begin
   if p_outcome is not null then
     if p_outcome not in ('attended', 'referred') then raise exception 'Elige cómo terminó.'; end if;
     if v_text is null then raise exception 'Escribe qué se realizó.'; end if;
-    if p_minutes is null or p_minutes not between 1 and 1440 then
-      raise exception 'Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).';
+    if p_minutes is null or p_minutes not between 1 and 10080 then
+      raise exception 'Escribe cuánto tiempo tomó, en minutos (de 1 a 10080).';
     end if;
     v_closed := least(v_at + make_interval(mins => p_minutes), now());
   end if;

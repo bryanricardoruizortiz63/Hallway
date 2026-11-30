@@ -12,7 +12,7 @@ import { icon } from '../icons.js';
 import { go, state } from '../store.js';
 import { empty } from './common.js';
 import { bars, countBy, fmtMinutes, localDay, rangePicker, sizeBars, slug, tile } from './panels.js';
-import { CHANNELS, isOtherReason, minutesText, OUTCOMES, placeText, SEVERITY, SUPPORT_OUTCOMES } from './turns.js';
+import { CHANNELS, isOtherReason, MAX_MINUTES, MINUTES_ERROR, minutesText, OUTCOMES, placeText, SEVERITY, SUPPORT_OUTCOMES } from './turns.js';
 import { xDate } from '../xlsx.js';
 
 const OPEN = ['waiting', 'called', 'sent', 'arrived', 'on_the_way', 'returning'];
@@ -379,7 +379,7 @@ export async function manualTicketView(ctx) {
         <label class="field"><span>¿Qué se realizó?</span>
           <textarea name="resolution" rows="4" maxlength="1000" placeholder="Ej. Se restableció la contraseña y se le envió por correo"></textarea></label>
         <label class="field"><span>¿Cuánto tiempo tomó? (minutos)</span>
-          <input name="minutes" type="number" inputmode="numeric" min="1" max="1440" placeholder="Ej. 20"></label>
+          <input name="minutes" type="number" inputmode="numeric" min="1" max="${MAX_MINUTES}" placeholder="Ej. 20"></label>
       </div>
     </section>
     <button class="btn btn-primary btn-block btn-lg" type="submit">${icon('send')} Registrar ticket</button>
@@ -418,7 +418,7 @@ export async function manualTicketView(ctx) {
       const minutes = Number(form.minutes.value);
       if (outcome) {
         if (!form.resolution.value.trim()) throw new Error('Escribe qué se realizó.');
-        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).');
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new Error(MINUTES_ERROR);
       }
       const at = form.at.value ? new Date(form.at.value) : new Date();
       if (Number.isNaN(at.getTime())) throw new Error('La fecha no es válida.');

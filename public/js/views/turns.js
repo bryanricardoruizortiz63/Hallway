@@ -297,11 +297,24 @@ const SUPPORT_DONE = {
   cancel: 'Ticket cancelado.',
 };
 
-/** Minutes from when the work started (they arrived at the office, or someone went) until now: the time's first guess. */
+/** Where the ticket's time starts: when it was received (or, if nobody marked it, the first thing done, or when it was asked). */
+const workFrom = (t) => t.received_at || [t.on_the_way_at, t.called_at, t.arrived_at].filter(Boolean).sort()[0] || t.created_at;
+
+/** Minutes from when it was received until now: the time the app suggests, which can be changed. */
 function workGuess(t) {
-  const from = t.arrived_at || t.on_the_way_at;
-  if (!from) return '';
-  return String(Math.min(1440, Math.max(1, Math.round((Date.now() - new Date(from)) / 60000))));
+  return String(Math.min(MAX_MINUTES, Math.max(1, Math.round((Date.now() - new Date(workFrom(t))) / 60000))));
+}
+
+/** Up to 7 days. */
+export const MAX_MINUTES = 10080;
+export const MINUTES_ERROR = 'Escribe cuánto tiempo tomó, en minutos (de 1 a 10080).';
+
+/** «La app lo calculó desde que lo recibiste (8:10 a. m.) hasta ahora: 1 h 20 min. Cámbialo si…». */
+function minutesHint(t, value) {
+  const m = Number(value);
+  const shown = Number.isInteger(m) && m > 0 ? ` = ${minutesText(m)}` : '';
+  const since = t.received_at ? 'desde que lo recibiste' : 'desde que se empezó a atender';
+  return `La app lo calcula ${since} (${fmtDateTime(workFrom(t))}) hasta que lo cierras${shown}. Si se quedó abierto después de terminar, escribe el tiempo real.`;
 }
 
 /** What the service did, for the panel and the Excel (support). Resolves null if cancelled. */
@@ -328,13 +341,18 @@ async function doStep(t, step, value) {
       body: html`<label class="field"><span>¿Qué se realizó?</span>
           <textarea name="resolution" rows="4" maxlength="1000" required placeholder="Ej. Se cambió el cable HDMI y se probó el proyector"></textarea></label>
         <label class="field"><span>¿Cuánto tiempo tomó? (minutos)</span>
-          <input name="minutes" type="number" inputmode="numeric" min="1" max="1440" required value="${workGuess(t)}" placeholder="Ej. 15"></label>`,
+          <input name="minutes" type="number" inputmode="numeric" min="1" max="${MAX_MINUTES}" required value="${workGuess(t)}" placeholder="Ej. 15" data-minutes-input></label>
+        <p class="hint" data-minutes-hint>${minutesHint(t, workGuess(t))}</p>`,
+      onOpen: (dlg) => {
+        const input = dlg.querySelector('[data-minutes-input]');
+        input.addEventListener('input', () => { dlg.querySelector('[data-minutes-hint]').textContent = minutesHint(t, input.value); });
+      },
       confirmText: SUPPORT_OUTCOMES[value],
       cancelText: 'Volver',
       onSubmit: async (f) => {
         if (!f.resolution.trim()) throw new Error('Escribe qué se realizó.');
         const minutes = Number(f.minutes);
-        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).');
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new Error(MINUTES_ERROR);
         await closeTicket(t.id, value, f.resolution.trim(), minutes);
         return true;
       },
@@ -1638,11 +1656,12 @@ export async function turnDetailView(ctx) {
           title: '¿Cuánto tiempo tomó?',
           message: `${who(t)}. El cambio queda en el historial del ticket.`,
           body: html`<label class="field"><span>Minutos de trabajo</span>
-            <input name="minutes" type="number" inputmode="numeric" min="1" max="1440" required value="${t.work_minutes || ''}"></label>`,
+            <input name="minutes" type="number" inputmode="numeric" min="1" max="${MAX_MINUTES}" required value="${t.work_minutes || ''}"></label>
+            <p class="hint">Si el ticket se quedó abierto después de terminar el trabajo, escribe el tiempo real. La hora en que empezó se ajusta sola.</p>`,
           confirmText: 'Guardar',
           onSubmit: async (f) => {
             const minutes = Number(f.minutes);
-            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).');
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new Error(MINUTES_ERROR);
             await setTicketMinutes(t.id, minutes);
             return true;
           },
