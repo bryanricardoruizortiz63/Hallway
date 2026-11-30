@@ -26,6 +26,10 @@ import {
   turnHistory,
   myCoveredGroups,
   restoreTurn,
+  downloadXlsx,
+  closeTicket,
+  setTicketMinutes,
+  ticketHistory,
 } from '../backend.js';
 import { $, busy, can, dialog, moduleOn, schoolIcon, serviceOn, fmtDate, fmtDateTime, fmtTime, getSchoolRoles, html, timeAgo, toast, todayStr } from '../lib.js';
 import { icon } from '../icons.js';
@@ -61,6 +65,10 @@ const isOpen = (t) => OPEN.includes(t.status);
 const isSupport = (t) => t.service_mode === 'support';
 /** What a support request is about: its reason ("Proyector o pantalla"). */
 const supportTitle = (t) => t.reason || 'Pedido de ayuda';
+/** «Ticket #12». */
+export const ticketNo = (t) => (t.ticket_no ? `Ticket #${t.ticket_no}` : 'Ticket');
+/** How a ticket came. */
+export const CHANNELS = { app: 'Hallway (la app)', email: 'Correo electrónico', phone: 'Teléfono', in_person: 'En persona', other: 'Otro' };
 /** Where help is needed, as typed: "204" → "Salón 204"; "Biblioteca" stays. */
 export const placeText = (room) => (room ? (/^\d/.test(room) ? `Salón ${room}` : room) : null);
 /** How a closed turn ended, with who closed it: «Cancelado por Ana Torres», «Cerrado por el sistema». */
@@ -100,9 +108,9 @@ export function changesSection(events) {
 }
 
 export const outcomeLabel = (t) => (isSupport(t) && SUPPORT_OUTCOMES[t.outcome]) || OUTCOMES[t.outcome] || 'Terminado';
-const who = (t) => (isSupport(t) ? `${supportTitle(t)}${t.room ? ` (${t.room})` : ''}` : `${t.student_name} (${t.group_name})`);
+const who = (t) => (isSupport(t) ? `${ticketNo(t)} · ${supportTitle(t)}${t.room ? ` (${t.room})` : ''}` : `${t.student_name} (${t.group_name})`);
 // The group doesn't break at its hyphen.
-const whoHtml = (t) => (isSupport(t) ? html`${supportTitle(t)}` : html`${t.student_name} <span class="nowrap">(${t.group_name})</span>`);
+const whoHtml = (t) => (isSupport(t) ? html`${ticketNo(t)} · ${supportTitle(t)}` : html`${t.student_name} <span class="nowrap">(${t.group_name})</span>`);
 const timeOf = (iso) => fmtTime(new Date(iso));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -140,9 +148,9 @@ export function statusTag(t) {
   if (isLate(t)) return { label: t.status === 'returning' ? 'No ha llegado al salón' : `No ha llegado a ${t.service_name}`, cls: 'tag-danger' };
   const open = {
     waiting: { label: t.position ? `En fila · turno ${t.position}` : 'En fila', cls: '' },
-    called: { label: 'Lo llamaron', cls: 'tag-warn' },
+    called: { label: isSupport(t) ? 'Que venga a la oficina' : 'Lo llamaron', cls: 'tag-warn' },
     sent: { label: `Va a ${t.service_name}`, cls: 'tag-warn' },
-    arrived: { label: `En ${t.service_name}`, cls: 'tag-ok' },
+    arrived: { label: isSupport(t) ? 'En la oficina' : `En ${t.service_name}`, cls: 'tag-ok' },
     on_the_way: { label: `${t.service_name} va ${isSupport(t) ? 'en camino' : 'al salón'}`, cls: 'tag-warn' },
     returning: { label: 'Regresa al salón', cls: 'tag-warn' },
   }[t.status];
@@ -277,18 +285,33 @@ const FINISH_ASK = {
   attended: ['¿Ya lo atendiste?', 'Se cierra el turno y se le avisa al maestro.'],
 };
 const SUPPORT_ASK = {
-  attended: ['¿Ya quedó resuelto?', 'Se cierra el pedido y se le avisa a quien lo pidió.'],
+  attended: ['¿Ya quedó resuelto?', 'Se cierra el ticket y se le avisa a quien lo pidió.'],
   referred: ['¿Necesita seguimiento?', 'Se cierra como pendiente (una pieza, un técnico de fuera…) y se le avisa a quien lo pidió.'],
 };
-const SUPPORT_DONE = { received: 'Le avisamos que lo recibiste.', go: 'Le avisamos que vas en camino.', finish: 'Pedido cerrado.', cancel: 'Pedido cancelado.' };
+const SUPPORT_DONE = {
+  received: 'Le avisamos que lo recibiste.',
+  go: 'Le avisamos que vas en camino.',
+  call: 'Le avisamos que venga a la oficina.',
+  arrived: 'Llegada a la oficina anotada.',
+  finish: 'Ticket cerrado.',
+  cancel: 'Ticket cancelado.',
+};
+
+/** Minutes from when the work started (they arrived at the office, or someone went) until now: the time's first guess. */
+function workGuess(t) {
+  const from = t.arrived_at || t.on_the_way_at;
+  if (!from) return '';
+  return String(Math.min(1440, Math.max(1, Math.round((Date.now() - new Date(from)) / 60000))));
+}
 
 /** What the service did, for the panel and the Excel (support). Resolves null if cancelled. */
 function askResolution(t, current = '') {
   return dialog({
-    title: '¿Qué se hizo?',
+    title: '¿Qué se realizó?',
     message: who(t),
-    body: html`<label class="field"><span>Lo que se hizo <em class="optional">opcional</em></span>
-      <textarea name="resolution" rows="3" maxlength="300" placeholder="Ej. Se cambió el cable HDMI">${current}</textarea></label>`,
+    body: html`<label class="field"><span>Lo que se realizó</span>
+      <textarea name="resolution" rows="4" maxlength="1000" placeholder="Ej. Se cambió el cable HDMI">${current}</textarea></label>
+      <p class="hint">El cambio queda en el historial del ticket.</p>`,
     confirmText: 'Guardar',
     collect: true,
   });
@@ -297,20 +320,48 @@ function askResolution(t, current = '') {
 /** Asks what needs asking (out of order, outcome, cancel, room) and does the step. Resolves false if cancelled. */
 async function doStep(t, step, value) {
   if (isSupport(t) && step === 'finish') {
+    // A ticket closes with what was done and how long it took: both stay on record.
     const [title, message] = SUPPORT_ASK[value];
     const v = await dialog({
       title,
       message: `${who(t)}. ${message}`,
-      body: html`<label class="field"><span>¿Qué se hizo? <em class="optional">opcional</em></span>
-        <textarea name="resolution" rows="3" maxlength="300" placeholder="Ej. Se cambió el cable HDMI"></textarea></label>`,
+      body: html`<label class="field"><span>¿Qué se realizó?</span>
+          <textarea name="resolution" rows="4" maxlength="1000" required placeholder="Ej. Se cambió el cable HDMI y se probó el proyector"></textarea></label>
+        <label class="field"><span>¿Cuánto tiempo tomó? (minutos)</span>
+          <input name="minutes" type="number" inputmode="numeric" min="1" max="1440" required value="${workGuess(t)}" placeholder="Ej. 15"></label>`,
       confirmText: SUPPORT_OUTCOMES[value],
+      cancelText: 'Volver',
+      onSubmit: async (f) => {
+        if (!f.resolution.trim()) throw new Error('Escribe qué se realizó.');
+        const minutes = Number(f.minutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).');
+        await closeTicket(t.id, value, f.resolution.trim(), minutes);
+        return true;
+      },
+    });
+    if (!v) return false;
+    toast(SUPPORT_DONE.finish, 'ok');
+    return true;
+  }
+  if (isSupport(t) && step === 'call') {
+    // «Que venga a la oficina»: the teacher, or a student the teacher sends with the equipment.
+    const v = await dialog({
+      title: '¿Que venga a la oficina?',
+      message: `${who(t)}. Le avisamos a ${t.created_by_name} que venga a ${t.service_name}, o que envíe a un estudiante.`,
+      body: html`<div class="choices">
+          <label class="choice"><input type="radio" name="visitor" value="teacher" checked><span><strong>Que venga ${t.created_by_name}</strong><small>La persona que pidió el ticket</small></span></label>
+          <label class="choice"><input type="radio" name="visitor" value="student"><span><strong>Que envíe a un estudiante</strong><small>Por ejemplo, con la computadora o el equipo</small></span></label>
+        </div>
+        <label class="field"><span>Nota <em class="optional">opcional</em></span>
+          <textarea name="note" rows="2" maxlength="500" placeholder="Ej. Que traiga el cargador"></textarea></label>`,
+      confirmText: 'Avisar',
       cancelText: 'Volver',
       collect: true,
     });
     if (!v) return false;
-    await advanceTurn(t.id, step, value);
-    if (v.resolution.trim()) await noteTurnResolution(t.id, v.resolution.trim());
-    toast(SUPPORT_DONE.finish, 'ok');
+    await advanceTurn(t.id, 'call', v.visitor || 'teacher');
+    if (v.note?.trim()) await sendTurnMessage(t.id, v.note.trim(), 'call').catch(() => toast('El ticket se guardó, pero la nota no se pudo enviar. Escríbela en el chat.', 'error'));
+    toast(SUPPORT_DONE.call, 'ok');
     return true;
   }
   if (step === 'received') {
@@ -346,7 +397,7 @@ async function doStep(t, step, value) {
     if (!(await dialog({ title, message: `${who(t)}. ${message}`, confirmText: OUTCOMES[value], cancelText: 'Volver' }))) return false;
   }
   if (step === 'cancel') {
-    const what = isSupport(t) ? 'pedido' : 'turno';
+    const what = isSupport(t) ? 'ticket' : 'turno';
     const v = await dialog({
       title: `¿Cancelar este ${what}?`,
       message: who(t),
@@ -427,9 +478,14 @@ function turnActions(t, service, me) {
   if (service.serves && isSupport(t)) {
     // «Recibido» first: the teacher knows someone has it, before anyone is on the way.
     if (t.status === 'waiting' && !t.received_at) add('received', 'Recibido', 'primary');
-    if (t.status === 'waiting') add('go', 'Voy en camino', 'primary');
-    if (t.status === 'on_the_way') add('finish', 'Resuelto', 'primary', 'attended');
-    if (t.status === 'waiting') add('finish', 'Ya lo resolví', 'secondary', 'attended');
+    // Who goes: whoever attends it to the room, or the teacher (or a student) to the office.
+    if (t.status === 'waiting') {
+      add('go', 'Voy al salón', 'primary');
+      add('call', 'Que venga a la oficina', 'primary');
+    }
+    if (['waiting', 'called'].includes(t.status)) add('arrived', 'Llegó a la oficina', t.status === 'called' ? 'primary' : 'secondary');
+    if (['on_the_way', 'arrived'].includes(t.status)) add('finish', 'Resuelto', 'primary', 'attended');
+    if (['waiting', 'called'].includes(t.status)) add('finish', 'Ya lo resolví', 'secondary', 'attended');
     add('finish', 'Necesita seguimiento', 'secondary', 'referred');
   }
   if (teacher && !isSupport(t)) {
@@ -442,13 +498,13 @@ function turnActions(t, service, me) {
   }
   if (service.serves && t.status === 'returning') add('back', 'Llegó al salón');
   const mine = t.created_by === me.id || t.teacher_id === me.id;
-  if (service.serves || (mine && ['waiting', 'called'].includes(t.status))) add('cancel', isSupport(t) ? 'Cancelar pedido' : 'Cancelar turno', 'ghost-danger');
+  if (service.serves || (mine && ['waiting', 'called'].includes(t.status))) add('cancel', isSupport(t) ? 'Cancelar ticket' : 'Cancelar turno', 'ghost-danger');
   return out;
 }
 
 const ICONS = { received: 'check', call: 'bell', go: 'send', sent: 'send', arrived: 'check', return: 'back', back: 'check', missing: 'alert', finish: 'check', take: 'user' };
 // In the lists the button sits next to the student, so it says less.
-const SHORT = { go: 'Voy', return: 'Regresa', back: 'Llegó' };
+const SHORT = { go: 'Voy', return: 'Regresa', back: 'Llegó', arrived: 'Llegó' };
 
 function actionButton(a, size = 'block') {
   const cls = {
@@ -576,7 +632,7 @@ function bindReturning(root, list, reload) {
 /** A support request (Soporte IT): what, where and how it's going; for whoever asked, or in the service's list. */
 function supportItem(t, { serving = false } = {}) {
   const s = statusTag(t);
-  const sub = [placeText(t.room), serving ? `pidió ${t.created_by_name}` : null,
+  const sub = [serving ? null : t.service_name, placeText(t.room), serving ? `pidió ${t.created_by_name}` : null,
     t.handled_by_name && t.status !== 'waiting' ? `atiende ${t.handled_by_name}` : null];
   const waiting = t.status === 'waiting';
   return html`<div class="item alert-item ${isOpen(t) ? '' : 'is-muted'}" data-turn="${t.id}">
@@ -585,7 +641,7 @@ function supportItem(t, { serving = false } = {}) {
         ? html`<span class="item-icon queue-num" title="Turno ${t.position}">${t.position}</span>`
         : schoolIcon('support')}
       <span class="item-main">
-        <strong>${serving ? supportTitle(t) : `${t.service_name}: ${supportTitle(t)}`}</strong>
+        <strong>${ticketNo(t)} · ${supportTitle(t)}</strong>
         <span class="item-sub">${sub.filter(Boolean).join(' · ')}</span>
         <span class="item-tags"><span class="tag ${s.cls}">${s.label}</span>
           ${waiting ? html`<span class="tag">${icon('clock', 14)} ${waitingText(t)}</span>` : ''}
@@ -666,6 +722,10 @@ export async function turnsView(ctx) {
                 ? html`<a class="btn btn-ghost btn-sm" href="#/turns/new?service=${service.id}&here=1">${icon('plus', 18)} Llegó sin turno</a>`
                 : ''}
               ${service.medication ? html`<a class="btn btn-ghost btn-sm" href="#/medication/${service.id}">${icon('pill', 18)} Medicamentos</a>` : ''}
+              ${service.mode === 'support'
+                ? html`<a class="btn btn-ghost btn-sm" href="#/turns/tickets/${service.id}/new">${icon('plus', 18)} Ticket manual</a>
+                  <a class="btn btn-ghost btn-sm" href="#/turns/tickets/${service.id}">${icon('search', 18)} Buscar tickets y reporte</a>`
+                : ''}
               <a class="btn btn-ghost btn-sm" href="#/turns/panel/${service.id}">${icon('chart', 18)} Panel y Excel</a>
             </div>
           </section>`;
@@ -682,7 +742,7 @@ export async function turnsView(ctx) {
                     ? a.absent.length === 1 ? `${a.absent[0].name} se encuentra ausente ${a.absent[0].absent.until}` : 'Personal ausente'
                     : a.absent.length ? `Personal reducido: el tiempo de atención podría ser mayor` : '';
                   const inner = html`<span class="service-icon">${icon(s.mode === 'support' ? 'wrench' : 'pulse', 22)}</span>
-                    <span class="service-text"><strong>${s.name}</strong>
+                    <span class="service-text"><strong>${s.mode === 'support' ? `Generar ticket para ${s.name}` : s.name}</strong>
                       <small class="${a.ok ? '' : 'is-off'}"><i class="service-dot" aria-hidden="true"></i>${availabilityText(s)}</small>
                       ${why ? html`<small class="service-why">${why}</small>` : ''}</span>`;
                   // Nobody to attend it: no turns until someone is back.
@@ -707,10 +767,13 @@ export async function turnsView(ctx) {
 
         ${myRequests.length
           ? html`<section class="section" data-my-requests>
-              <h3 class="section-title">Tus pedidos</h3>
+              <h3 class="section-title">Tus tickets</h3>
               <div class="list">${myRequests.map((t) => supportItem(t))}</div>
+              <a class="btn btn-ghost btn-sm" href="#/turns/tickets/mine">${icon('list', 18)} Ver todos tus tickets</a>
             </section>`
-          : ''}
+          : services.some((s) => s.mode === 'support' && !s.serves)
+            ? html`<a class="btn btn-ghost btn-sm" href="#/turns/tickets/mine">${icon('list', 18)} Tus tickets</a>`
+            : ''}
 
         ${studentsOpen.length || studentsDone.length
           ? html`<section class="section">
@@ -802,7 +865,7 @@ export async function newTurnView(ctx) {
         ? html`<p class="status-note ok">${icon('check', 16)} ${service.name}: el estudiante ya está en la oficina.</p>`
         : html`${chosen
             ? html`<section class="card stack" data-chosen>
-                <h2 class="card-title">${icon(support() ? 'wrench' : 'pulse')} Turno para ${service.name}</h2>
+                <h2 class="card-title">${icon(support() ? 'wrench' : 'pulse')} ${support() ? 'Ticket' : 'Turno'} para ${service.name}</h2>
                 <p class="hint">${modeText(service)} · ${availabilityText(service)}</p>
                 ${service.serves ? '' : absenceNotice(service)}
               </section>`
@@ -876,9 +939,9 @@ export async function newTurnView(ctx) {
     form.note.placeholder = help ? 'Ej. El proyector no prende' : 'Ej. Se golpeó en educación física';
     if (!here) {
       $('[data-room-label]', el).textContent = help ? '¿Dónde?' : 'Salón donde está';
-      $('[data-submit-label]', el).textContent = help ? 'Pedir ayuda' : 'Pedir turno';
+      $('[data-submit-label]', el).textContent = help ? 'Generar ticket' : 'Pedir turno';
       $('[data-after]', el).textContent = help
-        ? `Te avisamos cuando alguien de ${service.name} vaya en camino y cuando quede resuelto.`
+        ? `Te avisamos cuando alguien de ${service.name} vaya en camino (o te pida que vayas a la oficina) y cuando quede resuelto. El ticket y lo que se realizó quedan en «Tus tickets».`
         : 'Te avisamos cuando lo llamen. Si cambia de salón, a los otros maestros de su grupo también les llega el aviso.';
       $('[data-sev-hint]', el).textContent = help
         ? 'Urgente le llega con alarma: úsalo si no puedes dar la clase.'
@@ -918,7 +981,7 @@ export async function newTurnView(ctx) {
         note: form.note.value.trim(),
         here,
       });
-      toast(here ? 'Visita anotada' : help ? `Pedido enviado. Le avisamos a ${service.name}.` : `Turno pedido. Le avisamos a ${service.name}.`, 'ok');
+      toast(here ? 'Visita anotada' : help ? `${ticketNo(t)} generado. Le avisamos a ${service.name}.` : `Turno pedido. Le avisamos a ${service.name}.`, 'ok');
       go(`/turns/${t.id}`, { replace: true });
     });
   });
@@ -938,7 +1001,16 @@ function steps(t) {
         ]
       : t.service_mode === 'either'
         ? [['Pedido', t.created_by_name, t.created_at]]
-        : [
+        : isSupport(t)
+          ? [
+              [t.entered_by_name ? `Registrado a mano (${(CHANNELS[t.channel] || 'otro').toLowerCase()})` : 'Ticket generado', t.entered_by_name || t.created_by_name, t.created_at],
+              ...(t.received_at ? [['Recibido', t.received_by_name, t.received_at]] : []),
+              ...(t.called_at || t.arrived_at
+                ? [[t.visitor === 'student' ? 'Que envíe a un estudiante a la oficina' : 'Que venga a la oficina', t.called_at ? t.handled_by_name : null, t.called_at],
+                    ['Llegó a la oficina', null, t.arrived_at]].filter(([, , at], i) => at || i === 1)
+                : [[`${t.service_name} va al salón`, t.on_the_way_at ? t.handled_by_name : null, t.on_the_way_at]]),
+            ]
+          : [
             ['Pedido', t.created_by_name, t.created_at],
             [`${t.service_name} va ${isSupport(t) ? 'en camino' : 'al salón'}`, t.on_the_way_at ? t.handled_by_name : null, t.on_the_way_at],
           ];
@@ -1411,6 +1483,43 @@ function bindChat(el, t, reload) {
   });
 }
 
+/** «45 min», «1 h 20 min». */
+export const minutesText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+
+/** One ticket, as evidence: everything about it and every change, in a PDF or an Excel. */
+function downloadTicket(t, events) {
+  const rows = [
+    ['Ticket', ticketNo(t)],
+    ['Servicio', t.service_name],
+    ['Estado', statusTag(t).label],
+    ['Problema', t.reason],
+    ['Detalle', t.note],
+    ['Dónde', placeText(t.room)],
+    ['Gravedad', SEVERITY[t.severity]?.label],
+    ['Pidió', t.created_by_name],
+    ['Cuándo', fmtDateTime(t.created_at)],
+    ['Cómo llegó', CHANNELS[t.channel] || CHANNELS.app],
+    ['Lo registró', t.entered_by_name],
+    ['Recibido', t.received_at ? `${t.received_by_name} · ${fmtDateTime(t.received_at)}` : null],
+    ['Fue al salón', t.on_the_way_at ? `${t.handled_by_name} · ${fmtDateTime(t.on_the_way_at)}` : null],
+    ['Pidió que venga a la oficina', t.called_at ? `${t.visitor === 'student' ? 'Un estudiante' : t.created_by_name} · ${fmtDateTime(t.called_at)}` : null],
+    ['Llegó a la oficina', t.arrived_at ? fmtDateTime(t.arrived_at) : null],
+    ['Atendió', t.handled_by_name],
+    ['Empezó el trabajo', t.started_at ? fmtDateTime(t.started_at) : null],
+    ['Tiempo de trabajo', t.work_minutes ? minutesText(t.work_minutes) : null],
+    ['Qué se realizó', t.resolution],
+    ['Cerrado', t.closed_at ? `${closedText(t)} · ${fmtDateTime(t.closed_at)}` : null],
+  ].filter(([, v]) => v);
+  return downloadXlsx(`${ticketNo(t).replace(/\W+/g, '_').toLowerCase()}.xlsx`, [
+    { name: 'Ticket', columns: [{ header: 'Dato', width: 26 }, { header: 'Valor', width: 60, wrap: true }], rows },
+    {
+      name: 'Historial',
+      columns: [{ header: 'Cuándo', width: 22 }, { header: 'Quién', width: 26 }, { header: 'Qué hizo', width: 60, wrap: true }],
+      rows: (events || []).map((e) => [fmtDateTime(e.at), e.actor_name, e.what]),
+    },
+  ], { title: `${ticketNo(t)} · ${t.service_name}`, details: supportTitle(t) });
+}
+
 export async function turnDetailView(ctx) {
   const { el, params, isCurrent } = ctx;
   const id = Number(params[0]);
@@ -1425,7 +1534,8 @@ export async function turnDetailView(ctx) {
     me.covering = covering;
     if (!isCurrent()) return;
     const service = services.find((s) => s.id === t.service_id) || { serves: false };
-    if (service.serves && !isSupport(t) && !history) history = await turnHistory(t).catch(() => []);
+    if (isSupport(t)) ctx.setTitle?.(ticketNo(t));
+    if (service.serves && !history) history = await (isSupport(t) ? ticketHistory(t.id) : turnHistory(t)).catch(() => []);
     if (!isCurrent()) return;
     const late = isLate(t);
     const s = statusTag(t);
@@ -1447,12 +1557,16 @@ export async function turnDetailView(ctx) {
             ${fact(isSupport(t) ? 'Detalle' : 'Nota', t.note)}
             ${fact(isSupport(t) ? 'Dónde' : 'Salón', t.room)}
             ${fact('Pidió', `${t.created_by_name} · ${fmtDateTime(t.created_at)}`)}
+            ${isSupport(t) && t.channel && t.channel !== 'app' ? fact('Cómo llegó', CHANNELS[t.channel]) : ''}
+            ${isSupport(t) && t.entered_by_name ? fact('Lo registró', t.entered_by_name) : ''}
+            ${isSupport(t) && t.visitor ? fact('Quién viene', t.visitor === 'student' ? `Un estudiante que envía ${t.created_by_name}` : t.created_by_name) : ''}
             ${t.status === 'waiting' && t.position ? fact('Turno', `#${t.position} en la fila`) : ''}
             ${t.status === 'waiting' ? fact('Tiempo', waitingText(t)) : ''}
             ${t.received_at ? fact('Recibido', `${t.received_by_name} · ${timeOf(t.received_at)}`) : ''}
             ${t.teacher_name && t.teacher_id !== t.created_by ? fact('Ahora está con', t.teacher_name) : ''}
             ${fact('Atiende', t.handled_by_name)}
-            ${fact('Qué se hizo', t.resolution)}
+            ${fact(isSupport(t) ? 'Qué se realizó' : 'Qué se hizo', t.resolution)}
+            ${isSupport(t) && t.started_at ? fact('Se trabajó', `${fmtDateTime(t.started_at)}${t.work_minutes ? ` · ${minutesText(t.work_minutes)}` : ''}`) : ''}
             ${service.serves && t.out_of_order ? fact('Orden', 'Se escogió antes que otros turnos de la fila') : ''}
           </div>
           ${steps(t)}
@@ -1463,10 +1577,29 @@ export async function turnDetailView(ctx) {
         ${chatSection(t, service, messages)}
         ${changesSection(events)}
         ${service.serves && isSupport(t) && t.status === 'done'
-          ? html`<button type="button" class="btn btn-secondary btn-block" data-resolution>${icon('edit', 18)} ${t.resolution ? 'Cambiar lo que se hizo' : 'Anotar qué se hizo'}</button>`
+          ? html`<button type="button" class="btn btn-secondary btn-block" data-resolution>${icon('edit', 18)} ${t.resolution ? 'Cambiar lo que se realizó' : 'Anotar qué se realizó'}</button>
+            <button type="button" class="btn btn-secondary btn-block" data-minutes>${icon('clock', 18)} ${t.work_minutes ? 'Cambiar el tiempo de trabajo' : 'Anotar el tiempo de trabajo'}</button>`
+          : ''}
+        ${isSupport(t) && (service.serves || t.created_by === me.id)
+          ? html`<button type="button" class="btn btn-secondary btn-block" data-ticket-pdf>${icon('download', 18)} Descargar el ticket (PDF o Excel)</button>`
           : ''}
         ${hint ? html`<p class="hint">${hint}</p>` : ''}
-        ${service.serves && history
+        ${service.serves && history && isSupport(t)
+          ? html`<section class="section" data-ticket-history>
+              <h3 class="section-title">Otros tickets de ${t.created_by_name} <span class="count">${history.length}</span></h3>
+              ${history.length
+                ? html`<div class="list">${history.map(
+                    (h) => html`<a class="item" href="#/turns/${h.id}">
+                      <span class="item-main"><strong>${h.ticket_no ? `#${h.ticket_no} · ` : ''}${h.reason || 'Pedido de ayuda'}</strong>
+                        <span class="item-sub">${[fmtDateTime(h.created_at), h.room ? placeText(h.room) : null,
+                          h.status === 'done' ? SUPPORT_OUTCOMES[h.outcome] || OUTCOMES[h.outcome] : statusTag({ ...h, service_mode: 'support', service_name: t.service_name }).label,
+                          h.work_minutes ? minutesText(h.work_minutes) : null].filter(Boolean).join(' · ')}</span>
+                        ${h.resolution ? html`<span class="item-sub">Se realizó: «${h.resolution}»</span>` : ''}</span>
+                      ${icon('chevron', 18)}</a>`,
+                  )}</div>`
+                : html`<p class="hint">Es su primer ticket.</p>`}
+            </section>`
+          : service.serves && history
           ? html`<section class="section">
               <h3 class="section-title">Visitas anteriores <span class="count">${history.length}</span></h3>
               ${history.length
@@ -1499,10 +1632,32 @@ export async function turnDetailView(ctx) {
       toast('Turno repuesto: volvió a la fila', 'ok');
       await load();
     }));
+    $('[data-minutes]', el)?.addEventListener('click', (e) =>
+      busy(e.currentTarget, async () => {
+        const v = await dialog({
+          title: '¿Cuánto tiempo tomó?',
+          message: `${who(t)}. El cambio queda en el historial del ticket.`,
+          body: html`<label class="field"><span>Minutos de trabajo</span>
+            <input name="minutes" type="number" inputmode="numeric" min="1" max="1440" required value="${t.work_minutes || ''}"></label>`,
+          confirmText: 'Guardar',
+          onSubmit: async (f) => {
+            const minutes = Number(f.minutes);
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Escribe cuánto tiempo tomó, en minutos (de 1 a 1440).');
+            await setTicketMinutes(t.id, minutes);
+            return true;
+          },
+        });
+        if (!v) return;
+        toast('Guardado', 'ok');
+        await load();
+      }),
+    );
+    $('[data-ticket-pdf]', el)?.addEventListener('click', (e) => busy(e.currentTarget, () => downloadTicket(t, events)));
     $('[data-resolution]', el)?.addEventListener('click', (e) =>
       busy(e.currentTarget, async () => {
         const v = await askResolution(t, t.resolution || '');
         if (!v) return;
+        if (!v.resolution.trim()) throw new Error('Escribe qué se realizó.');
         await noteTurnResolution(t.id, v.resolution.trim());
         toast('Guardado', 'ok');
         await load();

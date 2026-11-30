@@ -973,6 +973,44 @@ export const sendTurnMessage = (id, body, kind = 'message') => rpc('send_turn_me
 /** What the service did (Soporte IT), for the panel and the Excel. */
 export const noteTurnResolution = (id, text) => rpc('note_turn_resolution', { p_id: id, p_text: text || null });
 
+// ---- Tickets (Soporte IT, see migration 097) ------------------------------------------------
+
+/** Closes a ticket: outcome attended | referred, what was done and how long it took (minutes). */
+export const closeTicket = (id, outcome, resolution, minutes) =>
+  rpc('close_ticket', { p_id: id, p_outcome: outcome, p_resolution: resolution, p_minutes: minutes });
+/** How long a closed ticket's work took. */
+export const setTicketMinutes = (id, minutes) => rpc('set_ticket_minutes', { p_id: id, p_minutes: minutes });
+/**
+ * A ticket entered by hand: { serviceId, requesterId | name, channel, at (ISO), room, severity, reason, note, outcome
+ * (null: open), resolution, minutes }.
+ */
+export const createTicket = (v) =>
+  rpc('create_ticket', {
+    p_service_id: v.serviceId,
+    p_requester: v.requesterId || null,
+    p_name: v.name || null,
+    p_channel: v.channel,
+    p_at: v.at || null,
+    p_room: v.room || null,
+    p_severity: v.severity,
+    p_reason: v.reason || null,
+    p_note: v.note || null,
+    p_outcome: v.outcome || null,
+    p_resolution: v.resolution || null,
+    p_minutes: v.minutes || null,
+  });
+/** The school's people a ticket can be entered for: [{ id, name, position, room }]. */
+export const ticketPeople = (serviceId) => rpc('ticket_people', { p_service_id: serviceId }).then((x) => x || []);
+/** A support service's tickets of a period, with everything about each one. */
+export function serviceTickets(serviceId, from, to) {
+  const [start, end] = dayBounds(from, to);
+  return fetchAll(() => sb.rpc('service_tickets', { p_service_id: serviceId, p_from: start, p_to: end }).order('id'));
+}
+/** The other tickets of whoever asked for this one. */
+export const ticketHistory = (id) => rpc('ticket_history', { p_id: id }).then((x) => x || []);
+/** «Mis tickets»: every ticket I asked for. */
+export const myTickets = () => rpc('my_tickets').then((x) => x || []);
+
 // ---- Visitas (llega un padre y busca a alguien) ------------------------------------------
 
 /** For the form: { services: [{ id, name, staff: [{ name, status, until }] }], people: [{ id, name, position, room, role }] }. */

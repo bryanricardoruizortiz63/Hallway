@@ -23,6 +23,7 @@ import {
   reliefDetailView,
 } from './views/alerts.js';
 import { newTurnView, returningDetailView, serviceFormFieldsView, serviceFormView, servicesView, turnDetailView, turnFormView, turnsView } from './views/turns.js';
+import { manualTicketView, myTicketsView, ticketsView } from './views/tickets.js';
 import { newVisitView, visitDetailView } from './views/visits.js';
 import { maintenanceDetailView, maintenanceView, newMaintenanceView } from './views/maintenance.js';
 import { bookingDetailView, bookingHistoryView, newBookingView, roomsView } from './views/rooms.js';
@@ -94,6 +95,10 @@ const ROUTES = [
   { re: /^\/turns\/(\d+)$/, view: turnDetailView, title: 'Turno', back: true },
   { re: /^\/turns\/(\d+)\/form$/, view: turnFormView, title: 'Formulario', back: true },
   { re: /^\/turns\/back\/(\d+)$/, view: returningDetailView, title: 'Regresando a clase', back: true },
+  // Tickets de Soporte IT (the views and the database check who may see them).
+  { re: /^\/turns\/tickets\/mine$/, view: myTicketsView, title: 'Tus tickets', back: true },
+  { re: /^\/turns\/tickets\/(\d+)$/, view: ticketsView, title: 'Tickets', back: true },
+  { re: /^\/turns\/tickets\/(\d+)\/new$/, view: manualTicketView, title: 'Ticket manual', back: true },
   { re: /^\/alerts\/visit\/new$/, view: newVisitView, title: 'Llegó una visita', allow: may('visitors'), back: true },
   { re: /^\/alerts\/visit\/(\d+)$/, view: visitDetailView, title: 'Visita', back: true },
   // Visits used to be in Turnos: the links of notices already sent still open them.
