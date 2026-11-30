@@ -201,6 +201,11 @@ export const NOTICE_PATTERNS = [
   [/^espera en (.+)$/, 'waiting at $1'],
   [/^Para (.+)$/, 'For $1'],
   // ---- Turns ----
+  [/^Envía a un estudiante a (.+)$/, 'Send a student to $1'],
+  [/^Ven a la oficina de (.+)$/, 'Come to the $1 office'],
+  [/^Por (.+)\. Te espera (.+)\.$/, 'For $1. $2 is waiting for you.'],
+  [/^(.+) registró un ticket a tu nombre$/, '$1 entered a ticket in your name'],
+  [/^lo registró (.+)$/, 'entered by $1'],
   [/^Envía a (.+) a (.+)$/, 'Send $1 to $2'],
   [/^Llamaron a (.+) a (.+)$/, '$1 was called to $2'],
   [/^(.+) va en camino$/, '$1 is on the way'],

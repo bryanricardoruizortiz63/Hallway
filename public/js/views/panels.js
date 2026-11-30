@@ -87,9 +87,9 @@ const toMin = (t) => {
 };
 const plain = (s) => String(s).replace(/ /g, ' ');
 /** The local time of a timestamp, for Excel ("1:05 p. m."). */
-const clock = (iso) => (iso ? plain(fmtTime(new Date(iso))) : '');
+export const clock = (iso) => (iso ? plain(fmtTime(new Date(iso))) : '');
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const slug = (s) =>
+export const slug = (s) =>
   s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 /** "45 min", "1 h 20 min"; "—" when there is nothing to measure. */
@@ -101,7 +101,7 @@ export function fmtMinutes(m) {
 }
 
 /** [{ label, value }] counting by key, biggest first. */
-function countBy(list, keyOf) {
+export function countBy(list, keyOf) {
   const counts = new Map();
   for (const x of list) {
     const key = keyOf(x);
@@ -114,7 +114,7 @@ function countBy(list, keyOf) {
 }
 
 /** The school days of the week, with a value each (zero included, so the pattern shows). */
-function byWeekday(list, dayOf, valueOf = () => 1) {
+export function byWeekday(list, dayOf, valueOf = () => 1) {
   const days = schoolCalendar(state.me.school).school_days;
   const sums = new Map(days.map((d) => [d, 0]));
   for (const x of list) {
@@ -124,7 +124,7 @@ function byWeekday(list, dayOf, valueOf = () => 1) {
   return WEEKDAYS.filter((w) => sums.has(w.n)).map((w) => ({ label: cap(w.name), value: sums.get(w.n) }));
 }
 
-const localDay = (iso) => todayStr(new Date(iso));
+export const localDay = (iso) => todayStr(new Date(iso));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function presets(today) {
@@ -133,6 +133,7 @@ function presets(today) {
   const year = schoolYearStart(today);
   return {
     today: { label: 'Hoy', from: today, to: today },
+    week: { label: 'Esta semana', from: addDays(today, 1 - isoWeekday(today)), to: today },
     month: { label: 'Este mes', from: thisMonth, to: today },
     last: { label: 'Mes pasado', from: `${lastMonthEnd.slice(0, 8)}01`, to: lastMonthEnd },
     year: { label: 'Año escolar', from: year, to: today },
@@ -141,7 +142,7 @@ function presets(today) {
 }
 
 /** The period picker of every panel; returns a function that gives the current period. */
-function rangePicker(slot, initial, onChange) {
+export function rangePicker(slot, initial, onChange) {
   const list = presets(todayStr());
   // A preset's key, or a period of its own ({ from, to }, e.g. the day a notice opens).
   let range = typeof initial === 'string' ? { ...list[initial] } : { ...initial };
@@ -180,7 +181,7 @@ function rangePicker(slot, initial, onChange) {
   return () => range;
 }
 
-const tile = (value, label, cls = '') => html`<div class="stat ${cls}"><strong>${value}</strong><span>${label}</span></div>`;
+export const tile = (value, label, cls = '') => html`<div class="stat ${cls}"><strong>${value}</strong><span>${label}</span></div>`;
 
 /** The rows of a bar chart, one hue; the value is written next to each bar. */
 function barRows(rows, format = (v) => v) {
@@ -192,7 +193,7 @@ function barRows(rows, format = (v) => v) {
 }
 
 /** A ranked list of bars. */
-function bars(title, iconName, rows, { format = (v) => v, note = '' } = {}) {
+export function bars(title, iconName, rows, { format = (v) => v, note = '' } = {}) {
   if (!rows.length || rows.every((r) => !r.value)) return '';
   return html`<section class="card stack">
     <h2 class="card-title">${icon(iconName)} ${title}</h2>
@@ -202,7 +203,7 @@ function bars(title, iconName, rows, { format = (v) => v, note = '' } = {}) {
 }
 
 /** How many turns were asked at each hour of the day. */
-function countByHour(turns) {
+export function countByHour(turns) {
   const counts = new Map();
   for (const t of turns) {
     const h = new Date(t.created_at).getHours();
@@ -212,7 +213,7 @@ function countByHour(turns) {
 }
 
 /** One row per hour of the school day (and any hour outside it that has something): "8:00 a. m.". */
-function hourRows(counts) {
+export function hourRows(counts) {
   const cal = schoolCalendar(state.me.school);
   const first = Math.floor(toMin(cal.day_start) / 60);
   const last = Math.floor((toMin(cal.day_end) - 1) / 60);
@@ -223,7 +224,7 @@ function hourRows(counts) {
   return out;
 }
 
-function sizeBars(root) {
+export function sizeBars(root) {
   for (const bar of root.querySelectorAll('.bar i')) {
     const w = Number(bar.dataset.w);
     bar.style.width = `${w ? Math.max(3, w) : 0}%`;
