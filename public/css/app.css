@@ -6775,3 +6775,44 @@ a.btn.is-disabled {
   background: var(--danger-soft);
   color: var(--danger);
 }
+
+/* ---- Evidencia de los tickets (Soporte IT) ------------------------------- */
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.evidence-photo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.evidence-photo img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+.evidence-photo small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.evidence-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 420px) {
+  .evidence-actions {
+    grid-template-columns: 1fr;
+  }
+}
