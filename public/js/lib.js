@@ -112,8 +112,8 @@ export const roleNeedsCoverage = (key) => findRole(key)?.coverage ?? key !== 'ad
 
 /** The school's admin account, or someone who also has the Admin role: can do everything in their school. */
 export const isAdmin = (u) => u?.role === 'admin' || !!u?.extra_roles?.includes('admin');
-/** Whether this user may do something (an Admin can do everything). */
-export const can = (u, perm) => isAdmin(u) || !!u?.permissions?.includes(perm);
+/** Whether this user may do something (an Admin can do everything, except what was taken from them in their file). */
+export const can = (u, perm) => !u?.perm_denials?.includes(perm) && (isAdmin(u) || !!u?.permissions?.includes(perm));
 /** The history with the students' records (turns): the Admin and whoever has «Ver el detalle de los turnos». */
 export const historyFull = (u) => can(u, 'turn_details');
 /** «Coordinador(a) de IT · Admin»: the main role and the others. */
