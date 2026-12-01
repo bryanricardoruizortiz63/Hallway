@@ -148,7 +148,8 @@ export async function rolesView({ el }) {
         </div>
         <p class="hint"><b>Admin</b> puede hacer todo en la escuela y no se edita aquí: es el rol de la cuenta admin de la escuela,
           y se le puede dar a cualquier persona además del suyo desde su ficha en Personal (<b>Otros roles</b>). Para borrar un rol, primero cambia
-          de rol a las personas que lo tienen (también las desactivadas). Nadie puede dar un rol con más permisos que el suyo.</p>
+          de rol a las personas que lo tienen (también las desactivadas). Nadie puede dar un rol con más permisos que el suyo.
+          Para quitarle un permiso a una persona (también a un Admin), apágalo en su ficha en Personal, en <b>Permisos</b>.</p>
       </div>`);
 
     $('[data-new]', el).addEventListener('click', async () => {

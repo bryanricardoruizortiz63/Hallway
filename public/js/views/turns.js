@@ -700,6 +700,19 @@ async function askStatus(status) {
   });
 }
 
+/** What whoever attends a service can open from its section: [link, icon, title, what it's for]. */
+function serviceActions(service) {
+  const support = service.mode === 'support';
+  return [
+    ['visit', 'either'].includes(service.mode)
+      && [`#/turns/new?service=${service.id}&here=1`, 'plus', 'Llegó sin turno', 'Anota a un estudiante que ya está en la oficina'],
+    service.medication && [`#/medication/${service.id}`, 'pill', 'Medicamentos', 'Los estudiantes que se medican y su hora'],
+    support && [`#/turns/tickets/${service.id}/new`, 'plus', 'Ticket manual', 'Para un correo, una llamada o quien no pudo pedirlo'],
+    support && [`#/turns/tickets/${service.id}`, 'search', 'Buscar tickets y reporte', 'Por fecha, problema, persona o estado; Excel o PDF'],
+    [`#/turns/panel/${service.id}`, 'chart', 'Panel y Excel', support ? 'Números y gráficas de los tickets' : 'Números y gráficas de los turnos'],
+  ].filter(Boolean);
+}
+
 export async function turnsView(ctx) {
   const { el, isCurrent } = ctx;
   const me = state.me.user;
@@ -735,16 +748,11 @@ export async function turnsView(ctx) {
             ${waiting.length
               ? html`<div class="list">${waiting.map((t) => queueItem(t, me, service))}</div>`
               : html`<p class="hint">No hay nadie en fila${active.length ? '' : ' ni en curso'}.</p>`}
-            <div class="button-row">
-              ${['visit', 'either'].includes(service.mode)
-                ? html`<a class="btn btn-ghost btn-sm" href="#/turns/new?service=${service.id}&here=1">${icon('plus', 18)} Llegó sin turno</a>`
-                : ''}
-              ${service.medication ? html`<a class="btn btn-ghost btn-sm" href="#/medication/${service.id}">${icon('pill', 18)} Medicamentos</a>` : ''}
-              ${service.mode === 'support'
-                ? html`<a class="btn btn-ghost btn-sm" href="#/turns/tickets/${service.id}/new">${icon('plus', 18)} Ticket manual</a>
-                  <a class="btn btn-ghost btn-sm" href="#/turns/tickets/${service.id}">${icon('search', 18)} Buscar tickets y reporte</a>`
-                : ''}
-              <a class="btn btn-ghost btn-sm" href="#/turns/panel/${service.id}">${icon('chart', 18)} Panel y Excel</a>
+            <div class="alert-actions service-rows" data-service-actions>
+              ${serviceActions(service).map(([href, ic, title, sub]) => html`<a class="alert-action" href="${href}">
+                <span class="service-icon">${icon(ic, 22)}</span>
+                <span class="service-text"><strong>${title}</strong><small>${sub}</small></span>
+                ${icon('chevron', 18)}</a>`)}
             </div>
           </section>`;
         })}

@@ -235,8 +235,9 @@ export async function employeeFormView({ el, params, setTitle }) {
     getSchool(state.me.school.id),
   ]);
   const self = employee.id === me.id;
-  // Only the Admin gives or takes permissions to one person (not to themselves, nor to another Admin).
-  const personalPerms = !isNew && !self && isAdmin(me) && !isAdmin(employee);
+  // Only the Admin gives or takes permissions to one person, also to an Admin (themselves included): from an Admin
+  // they can only be taken, never «Personal», which they need to come back here and give them back.
+  const personalPerms = !isNew && isAdmin(me);
   const schoolGroups = schoolCalendar(state.me.school).groups;
   setTitle(isNew ? 'Nuevo empleado' : employee.full_name);
 
@@ -474,6 +475,9 @@ export async function employeeFormView({ el, params, setTitle }) {
 
 // ---- Permisos de una persona -----------------------------------------------------------------------------------
 
+/** The permission an Admin always keeps: without it they couldn't open the files to give permissions back. */
+const ADMIN_KEEPS = 'staff';
+
 /** How a permission stands for one person: as their roles say, given, or taken. */
 const permMode = (employee, key) =>
   employee.perm_grants?.includes(key) ? 'grant' : employee.perm_denials?.includes(key) ? 'deny' : 'role';
@@ -485,7 +489,7 @@ const permMode = (employee, key) =>
  */
 function permsList(employee) {
   return html`<div class="perms" data-perms>
-    <p class="status-note info" data-perms-admin hidden>${icon('shield', 16)} <span>Tiene el rol Admin: puede hacer todo.</span></p>
+    <p class="status-note info" data-perms-admin hidden>${icon('shield', 16)} <span>Tiene el rol Admin: puede hacer todo, menos lo que le apagues aquí. «Personal» no se le quita: lo necesita para volver aquí y devolver permisos.</span></p>
     <h3 class="perms-group-title">Permisos de su rol <span data-perms-n="role"></span></h3>
     <p class="hint perms-group-hint" data-perms-hint="role">Vienen con su rol. Apaga uno para quitárselo solo a esta persona.</p>
     <ul class="perms-list" data-perm-list="role"></ul>
@@ -522,16 +526,19 @@ function bindPermsList(el, employee, roles) {
     const { admin, perms } = fromRoles();
     box.querySelector('[data-perms-admin]').hidden = !admin;
     for (const row of rows) {
-      const byRole = perms.has(row.dataset.perm);
+      // An Admin has every permission by their role.
+      const byRole = admin || perms.has(row.dataset.perm);
+      const keep = admin && row.dataset.perm === ADMIN_KEEPS;
+      if (keep) row.dataset.mode = 'role';
       // Giving what the role already gives (or taking what it doesn't) is the same as following the role.
       if ((row.dataset.mode === 'grant' && byRole) || (row.dataset.mode === 'deny' && !byRole)) row.dataset.mode = 'role';
       const mode = row.dataset.mode;
       const input = row.querySelector('input');
-      input.checked = admin || mode === 'grant' || (mode === 'role' && byRole);
-      input.disabled = admin;
-      row.querySelector('[data-perm-state]').textContent = admin ? 'Es Admin'
-        : mode === 'grant' ? 'Se lo diste a esta persona' : mode === 'deny' ? 'Se lo quitaste a esta persona' : '';
-      row.querySelector('[data-perm-undo]').hidden = admin || mode === 'role';
+      input.checked = mode === 'grant' || (mode === 'role' && byRole);
+      input.disabled = keep;
+      row.querySelector('[data-perm-state]').textContent = keep ? 'El Admin siempre lo tiene'
+        : mode === 'grant' ? 'Se lo diste a esta persona' : mode === 'deny' ? 'Se lo quitaste a esta persona' : admin ? 'Es Admin' : '';
+      row.querySelector('[data-perm-undo]').hidden = mode === 'role';
       // In its group, keeping the order of the list.
       const list = byRole ? lists.role : lists.other;
       if (row.parentElement !== list) list.append(row);
@@ -549,7 +556,8 @@ function bindPermsList(el, employee, roles) {
   box.addEventListener('change', (e) => {
     const row = e.target.closest('[data-perm]');
     if (!row) return;
-    const byRole = fromRoles().perms.has(row.dataset.perm);
+    const { admin, perms } = fromRoles();
+    const byRole = admin || perms.has(row.dataset.perm);
     row.dataset.mode = e.target.checked === byRole ? 'role' : e.target.checked ? 'grant' : 'deny';
     paint();
   });
@@ -568,7 +576,8 @@ function bindPermsList(el, employee, roles) {
     changed: () => JSON.stringify([pick('grant').sort(), pick('deny').sort()]) !== start,
     summary: () => {
       const { admin, perms } = fromRoles();
-      if (admin) return ['puede hacer todo'];
+      const taken0 = pick('deny').length;
+      if (admin) return [taken0 ? `puede hacer todo menos ${taken0} ${taken0 === 1 ? 'permiso quitado' : 'permisos quitados'}` : 'puede hacer todo'];
       const on = rows.filter((row) => row.querySelector('input').checked).length;
       const given = pick('grant').length;
       const taken = pick('deny').length;
