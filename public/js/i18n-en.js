@@ -329,6 +329,12 @@ const until = (u) => u.replace(/^hoy$/, 'today').replace(/^hasta las? /, 'until 
 export const EN_PATTERNS = [
   [/^puede hacer todo menos (\d+) permisos? quitados?$/, (n) => `can do everything except ${n} ${n === '1' ? 'permission taken' : 'permissions taken'}`],
   // ---- Tickets (Soporte IT) ----
+  [/^Añadió evidencia \((\d+)\): (.+)$/, 'Added evidence ($1): $2'],
+  [/^(\d+) archivos añadidos al ticket$/, '$1 files added to the ticket'],
+  [/^(1 foto o archivo|(\d+) fotos o archivos) para añadir$/, (all, n) => `${n || 1} ${n ? 'photos or files' : 'photo or file'} to add`],
+  [/^Hasta 10 MB cada uno\. Quedan en el historial del ticket y no se pueden borrar\. Los ven quien lo pidió y (.+)\.$/, 'Up to 10 MB each. They stay in the ticket’s history and can’t be deleted. Seen by whoever asked and $1.'],
+  [/^Solo quien pidió el ticket y (.+) pueden añadir evidencia\.$/, 'Only whoever asked for the ticket and $1 can add evidence.'],
+  [/^El ticket se cerró, pero la evidencia no se pudo subir: (.+) Añádela desde el ticket\.$/, 'The ticket was closed, but the evidence couldn’t be uploaded: $1 Add it from the ticket.'],
   [/^La app lo calcula (desde que lo recibiste|desde que se empezó a atender) \((.+)\) hasta que lo cierras(?: = (.+))?\. Si se quedó abierto después de terminar, escribe el tiempo real\.$/,
     (since, at, total) => `The app counts it ${since === 'desde que lo recibiste' ? 'from when you received it' : 'from when it started being attended'} (${at}) until you close it${total ? ` = ${total}` : ''}. If it stayed open after the work was done, write the real time.`],
   [/^Ticket #(\d+) · (.+)$/, (n, what) => `Ticket #${n} · ${what}`],

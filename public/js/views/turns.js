@@ -30,6 +30,8 @@ import {
   closeTicket,
   setTicketMinutes,
   ticketHistory,
+  ticketFiles,
+  addTicketFiles,
 } from '../backend.js';
 import { $, busy, can, dialog, moduleOn, schoolIcon, serviceOn, fmtDate, fmtDateTime, fmtTime, getSchoolRoles, html, timeAgo, toast, todayStr } from '../lib.js';
 import { icon } from '../icons.js';
@@ -342,18 +344,32 @@ async function doStep(t, step, value) {
           <textarea name="resolution" rows="4" maxlength="1000" required placeholder="Ej. Se cambió el cable HDMI y se probó el proyector"></textarea></label>
         <label class="field"><span>¿Cuánto tiempo tomó? (minutos)</span>
           <input name="minutes" type="number" inputmode="numeric" min="1" max="${MAX_MINUTES}" required value="${workGuess(t)}" placeholder="Ej. 15" data-minutes-input></label>
-        <p class="hint" data-minutes-hint>${minutesHint(t, workGuess(t))}</p>`,
+        <p class="hint" data-minutes-hint>${minutesHint(t, workGuess(t))}</p>
+        <label class="btn btn-secondary file-btn">${icon('camera', 18)} <span data-close-files-label>Foto o archivo de evidencia (opcional)</span>
+          <input type="file" multiple accept="image/*,.pdf,.doc,.docx,application/pdf" hidden data-close-files></label>`,
       onOpen: (dlg) => {
         const input = dlg.querySelector('[data-minutes-input]');
         input.addEventListener('input', () => { dlg.querySelector('[data-minutes-hint]').textContent = minutesHint(t, input.value); });
+        const files = dlg.querySelector('[data-close-files]');
+        files.addEventListener('change', () => {
+          const n = files.files.length;
+          dlg.querySelector('[data-close-files-label]').textContent = n ? `${n === 1 ? '1 foto o archivo' : `${n} fotos o archivos`} para añadir` : 'Foto o archivo de evidencia (opcional)';
+        });
       },
       confirmText: SUPPORT_OUTCOMES[value],
       cancelText: 'Volver',
-      onSubmit: async (f) => {
+      onSubmit: async (f, dlg) => {
         if (!f.resolution.trim()) throw new Error('Escribe qué se realizó.');
         const minutes = Number(f.minutes);
         if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new Error(MINUTES_ERROR);
+        const evidence = [...(dlg.querySelector('[data-close-files]')?.files || [])];
+        if (evidence.length > 5) throw new Error('Puedes añadir hasta 5 archivos a la vez.');
         await closeTicket(t.id, value, f.resolution.trim(), minutes);
+        // The ticket is closed already: if the evidence fails, it can be added from the ticket.
+        if (evidence.length) {
+          await addTicketFiles(state.me, t.id, evidence)
+            .catch((err) => toast(`El ticket se cerró, pero la evidencia no se pudo subir: ${err.message} Añádela desde el ticket.`, 'error'));
+        }
         return true;
       },
     });
@@ -1512,8 +1528,41 @@ function bindChat(el, t, reload) {
 /** «45 min», «1 h 20 min». */
 export const minutesText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 
+const isImage = (f) => /^image\//.test(f.mime || '');
+const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** «Evidencia»: the ticket's photos and files, and the buttons to take a photo or attach one (whoever may add). */
+function evidenceSection(t, files, canAdd) {
+  if (files === null || (!files.length && !canAdd)) return '';
+  const photos = files.filter(isImage);
+  const others = files.filter((f) => !isImage(f));
+  return html`<section class="card stack" data-evidence>
+    <h2 class="card-title">${icon('camera')} Evidencia <span class="count">${files.length}</span></h2>
+    ${photos.length
+      ? html`<div class="evidence-grid">${photos.map((f) => html`<a class="evidence-photo" href="${f.url || '#'}" target="_blank" rel="noopener"
+          title="${f.original_name}"><img src="${f.url || ''}" alt="${f.original_name}" loading="lazy">
+          <small>${f.uploaded_by_name} · ${fmtDateTime(f.created_at)}</small></a>`)}</div>`
+      : ''}
+    ${others.length
+      ? html`<ul class="file-list">${others.map((f) => html`<li>${icon('file', 16)}
+          <span><a href="${f.url || '#'}" target="_blank" rel="noopener">${f.original_name}</a></span>
+          <small>${sizeText(f.size)} · ${f.uploaded_by_name} · ${fmtDateTime(f.created_at)}</small></li>`)}</ul>`
+      : ''}
+    ${!files.length ? html`<p class="hint">Toma una foto o adjunta una imagen o un archivo (PDF, Word) para que quede como evidencia del ticket.</p>` : ''}
+    ${canAdd
+      ? html`<div class="evidence-actions">
+          <label class="btn btn-secondary file-btn">${icon('camera', 18)} Tomar foto
+            <input type="file" accept="image/*" capture="environment" hidden data-evidence-input></label>
+          <label class="btn btn-secondary file-btn">${icon('clip', 18)} Adjuntar imagen o archivo
+            <input type="file" multiple accept="image/*,.pdf,.doc,.docx,application/pdf" hidden data-evidence-input></label>
+        </div>
+        <p class="hint">Hasta 10 MB cada uno. Quedan en el historial del ticket y no se pueden borrar. Los ven quien lo pidió y ${t.service_name}.</p>`
+      : ''}
+  </section>`;
+}
+
 /** One ticket, as evidence: everything about it and every change, in a PDF or an Excel. */
-function downloadTicket(t, events) {
+function downloadTicket(t, events, files = []) {
   const rows = [
     ['Ticket', ticketNo(t)],
     ['Servicio', t.service_name],
@@ -1543,6 +1592,14 @@ function downloadTicket(t, events) {
       columns: [{ header: 'Cuándo', width: 22 }, { header: 'Quién', width: 26 }, { header: 'Qué hizo', width: 60, wrap: true }],
       rows: (events || []).map((e) => [fmtDateTime(e.at), e.actor_name, e.what]),
     },
+    ...(files.length
+      ? [{
+          name: 'Evidencia',
+          columns: [{ header: 'Archivo', width: 36 }, { header: 'Tipo', width: 10 }, { header: 'Tamaño', width: 10 },
+            { header: 'Quién lo añadió', width: 26 }, { header: 'Cuándo', width: 22 }],
+          rows: files.map((f) => [f.original_name, isImage(f) ? 'Foto' : 'Archivo', sizeText(f.size), f.uploaded_by_name, fmtDateTime(f.created_at)]),
+        }]
+      : []),
   ], { title: `${ticketNo(t)} · ${t.service_name}`, details: supportTitle(t) });
 }
 
@@ -1553,9 +1610,9 @@ export async function turnDetailView(ctx) {
   let history = null;
 
   async function load() {
-    const [t, services, events, messages, form, covering] = await Promise.all([
+    const [t, services, events, messages, form, covering, files] = await Promise.all([
       getTurn(id), servicesOverview(), turnEvents(id).catch(() => []), turnMessages(id).catch(() => null),
-      turnForm(id).catch(() => null), myCoveredGroups(),
+      turnForm(id).catch(() => null), myCoveredGroups(), ticketFiles(id).catch(() => null),
     ]);
     me.covering = covering;
     if (!isCurrent()) return;
@@ -1599,6 +1656,7 @@ export async function turnDetailView(ctx) {
         </section>
         ${actions.map((a) => actionButton(a))}
         ${canRestore(t, service, me) ? html`<button type="button" class="btn btn-secondary btn-block" data-restore>${icon('refresh', 18)} Reponer el turno</button>` : ''}
+        ${isSupport(t) ? evidenceSection(t, files, service.serves || t.created_by === me.id || t.teacher_id === me.id) : ''}
         ${formSection(t, service, form)}
         ${chatSection(t, service, messages)}
         ${changesSection(events)}
@@ -1679,7 +1737,20 @@ export async function turnDetailView(ctx) {
         await load();
       }),
     );
-    $('[data-ticket-pdf]', el)?.addEventListener('click', (e) => busy(e.currentTarget, () => downloadTicket(t, events)));
+    $('[data-ticket-pdf]', el)?.addEventListener('click', (e) => busy(e.currentTarget, () => downloadTicket(t, events, files || [])));
+    for (const input of el.querySelectorAll('[data-evidence-input]')) {
+      input.addEventListener('change', () => {
+        const picked = [...input.files];
+        input.value = '';
+        if (!picked.length) return;
+        busy(input.closest('label'), async () => {
+          if (picked.length > 5) throw new Error('Puedes añadir hasta 5 archivos a la vez.');
+          await addTicketFiles(state.me, t.id, picked);
+          toast(picked.length === 1 ? 'Evidencia añadida al ticket' : `${picked.length} archivos añadidos al ticket`, 'ok');
+          await load();
+        });
+      });
+    }
     $('[data-resolution]', el)?.addEventListener('click', (e) =>
       busy(e.currentTarget, async () => {
         const v = await askResolution(t, t.resolution || '');

@@ -1008,6 +1008,55 @@ export function serviceTickets(serviceId, from, to) {
 }
 /** The other tickets of whoever asked for this one. */
 export const ticketHistory = (id) => rpc('ticket_history', { p_id: id }).then((x) => x || []);
+const TICKETS_BUCKET = 'tickets';
+
+/** A ticket's photos and files (whoever sees its details), oldest first, each with a link that lasts 10 minutes. */
+export async function ticketFiles(id) {
+  const files = await run(sb.from('service_request_files')
+    .select('id, path, original_name, mime, size, uploaded_by, uploaded_by_name, created_at').eq('request_id', id).order('id'));
+  if (files.length) {
+    const urls = await signedUrls(TICKETS_BUCKET, files.map((f) => f.path));
+    for (const f of files) f.url = urls.get(f.path);
+  }
+  return files;
+}
+
+/**
+ * Adds photos or files to a ticket as evidence. A photo the browser can open goes as a JPEG of up to 1600 px; the
+ * rest as they are (PDF, Word, up to 10 MB).
+ */
+export async function addTicketFiles(me, id, files) {
+  for (const f of files) {
+    const problem = checkFile(f);
+    if (problem) throw new ApiError(problem);
+  }
+  await freshSession();
+  const uploaded = [];
+  try {
+    for (const file of files) {
+      const type = fileType(file);
+      const p = PHOTO_TYPES.includes(type) ? await shrinkPhoto(file).catch(() => null) : null;
+      const blob = p?.blob || file;
+      const mime = p?.type || type;
+      const ext = p?.ext || Object.keys(EXT_TYPES).find((k) => EXT_TYPES[k] === mime) || 'bin';
+      const path = `${me.school.id}/${me.user.id}/${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from(TICKETS_BUCKET).upload(path, blob, { contentType: mime, upsert: false });
+      if (error) {
+        const msg = String(error.message || '');
+        if (/jwt|token|exp|unauthori[sz]ed|not authenticated/i.test(msg)) throw unauthorized();
+        throw new ApiError(/size|large/i.test(msg) ? `“${file.name}” es demasiado grande.` : `No se pudo subir “${file.name}”. Inténtalo de nuevo.`);
+      }
+      // A photo taken with the camera is called «image.jpg»: it gets the date instead.
+      const name = /^image\.\w+$/i.test(file.name) || !file.name ? `Foto ${todayStr()}.${ext}` : file.name;
+      uploaded.push({ path, name });
+    }
+    return await rpc('add_ticket_files', { p_id: id, p_files: uploaded });
+  } catch (err) {
+    if (uploaded.length) sb.storage.from(TICKETS_BUCKET).remove(uploaded.map((f) => f.path)).catch(() => {});
+    throw err;
+  }
+}
+
 /** «Mis tickets»: every ticket I asked for. */
 export const myTickets = () => rpc('my_tickets').then((x) => x || []);
 

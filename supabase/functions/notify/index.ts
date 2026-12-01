@@ -238,6 +238,21 @@ async function cleanMaintenance(): Promise<number> {
 }
 
 /**
+ * The photos and files of tickets that were deleted (a year later, with the school year, or when the service closed
+ * a period), and those that never made it into a ticket: a day later, after the deletions above.
+ */
+async function cleanTicketFiles(): Promise<number> {
+  const { data, error } = await db.rpc('ticket_orphan_files');
+  if (error) throw new Error(error.message);
+  const paths = (data as string[] | null) || [];
+  for (let i = 0; i < paths.length; i += 100) {
+    const { error: storageError } = await db.storage.from('tickets').remove(paths.slice(i, i + 100));
+    if (storageError) throw new Error(storageError.message);
+  }
+  return paths.length;
+}
+
+/**
  * July 1 at 00:00 in Puerto Rico (UTC-4 all year) of the school year that is running: what is older belongs to a
  * school year that ended (August 1 to June 30).
  */
@@ -293,7 +308,8 @@ async function maintenance(jobId: number): Promise<string> {
   await db.from('visits').delete().lt('created_at', new Date(Date.now() - 365 * DAY).toISOString());
   const photos = await cleanMaintenance();
   const year = await endSchoolYear();
-  return `maintenance: ${removed.absences} canceladas borradas, ${removed.files} archivos, ${photos} fotos de mantenimiento; ${year}`;
+  const evidence = await cleanTicketFiles();
+  return `maintenance: ${removed.absences} canceladas borradas, ${removed.files} archivos, ${photos} fotos de mantenimiento, ${evidence} archivos de tickets; ${year}`;
 }
 
 /**
