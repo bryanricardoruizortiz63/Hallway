@@ -244,35 +244,76 @@ async function docPages(doc, s) {
     }
     const titleLines = wrapText(ctx, card.title, 26, 700, W - 260);
     const barH = titleLines.length * 34 + 28;
-    if (y + barH + 160 > BOTTOM) newPage();
+    const secs = (card.sections || [])
+      .map((sec) => ({ heading: sec.heading, rows: sec.rows.filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '') }))
+      .filter((sec) => sec.rows.length);
+    // Landscape: the sections side by side, one column each, so a ticket takes less of the page.
+    const GAPC = 28;
+    const colW = secs.length ? (W - GAPC * (secs.length - 1)) / secs.length : W;
+    const LW = Math.min(200, colW * 0.38);
+    const measured = doc.landscape && secs.length > 1
+      ? secs.map((sec) => sec.rows.map(([label, value]) => {
+        const labels = wrapText(ctx, label, 16, 600, LW - 16);
+        const values = String(value).split('\n').flatMap((part) => wrapText(ctx, part, 17, 400, colW - LW - 12));
+        return { labels, values, h: Math.max(labels.length, values.length) * 23 + 8 };
+      }))
+      : null;
+    const colsH = measured ? Math.max(...measured.map((rows) => 44 + rows.reduce((n, r) => n + r.h, 0))) : 0;
+    // Columns that don't fit even on an empty page go one under the other.
+    const columns = measured && barH + 18 + colsH <= BOTTOM - MARGIN;
+    // The first row of photos stays with its ticket when the whole of it fits on a page.
+    const per = doc.landscape ? 5 : 3;
+    const firstPhotos = card.photos?.length ? 50 + Math.round(((W - 18 * (per - 1)) / per) * 0.75) + 66 : 0;
+    const need = barH + 18 + (columns ? colsH : 160);
+    if (y + need + firstPhotos > BOTTOM && need + firstPhotos <= BOTTOM - MARGIN) newPage();
+    else if (y + need > BOTTOM) newPage();
     ctx.fillStyle = '#1e4fd8';
     roundRect(ctx, MARGIN, y, W, barH, 14);
     ctx.fill();
     titleLines.forEach((l, i) => text(l, MARGIN + 24, y + 44 + i * 34, 26, 700, '#ffffff'));
     if (card.tag) text(card.tag, MARGIN + W - 24, y + 44, 21, 700, '#d6e0ff', 'right');
     y += barH + 18;
-    for (const sec of card.sections || []) {
-      const rows = sec.rows.filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
-      if (!rows.length) continue;
-      if (y + 100 > BOTTOM) newPage();
-      text(sec.heading.toUpperCase(), MARGIN + 4, y + 22, 18, 700, '#1e4fd8');
-      ctx.fillStyle = '#c7d4f5';
-      ctx.fillRect(MARGIN, y + 34, W, 2);
-      y += 46;
-      rows.forEach(([label, value], i) => {
-        const labels = wrapText(ctx, label, 19, 600, LABEL_W - 24);
-        const values = String(value).split('\n').flatMap((part) => wrapText(ctx, part, 20, 400, W - LABEL_W - 24));
-        const h = Math.max(labels.length, values.length) * 29 + 14;
-        if (y + h > BOTTOM) newPage();
-        if (i % 2 === 0) {
-          ctx.fillStyle = '#f5f8ff';
-          ctx.fillRect(MARGIN, y, W, h);
-        }
-        labels.forEach((l, k) => text(l, MARGIN + 12, y + 28 + k * 29, 19, 600, '#475569'));
-        values.forEach((l, k) => text(l, MARGIN + LABEL_W, y + 28 + k * 29, 20, 400, '#0f172a'));
-        y += h;
+    if (columns) {
+      secs.forEach((sec, c) => {
+        const x = MARGIN + c * (colW + GAPC);
+        let cy = y;
+        text(sec.heading.toUpperCase(), x + 4, cy + 20, 17, 700, '#1e4fd8');
+        ctx.fillStyle = '#c7d4f5';
+        ctx.fillRect(x, cy + 32, colW, 2);
+        cy += 44;
+        measured[c].forEach((r, i) => {
+          if (i % 2 === 0) {
+            ctx.fillStyle = '#f5f8ff';
+            ctx.fillRect(x, cy, colW, r.h);
+          }
+          r.labels.forEach((l, k) => text(l, x + 8, cy + 22 + k * 23, 16, 600, '#475569'));
+          r.values.forEach((l, k) => text(l, x + LW, cy + 22 + k * 23, 17, 400, '#0f172a'));
+          cy += r.h;
+        });
       });
-      y += 18;
+      y += colsH + 18;
+    } else {
+      for (const sec of secs) {
+        if (y + 100 > BOTTOM) newPage();
+        text(sec.heading.toUpperCase(), MARGIN + 4, y + 22, 18, 700, '#1e4fd8');
+        ctx.fillStyle = '#c7d4f5';
+        ctx.fillRect(MARGIN, y + 34, W, 2);
+        y += 46;
+        sec.rows.forEach(([label, value], i) => {
+          const labels = wrapText(ctx, label, 19, 600, LABEL_W - 24);
+          const values = String(value).split('\n').flatMap((part) => wrapText(ctx, part, 20, 400, W - LABEL_W - 24));
+          const h = Math.max(labels.length, values.length) * 29 + 14;
+          if (y + h > BOTTOM) newPage();
+          if (i % 2 === 0) {
+            ctx.fillStyle = '#f5f8ff';
+            ctx.fillRect(MARGIN, y, W, h);
+          }
+          labels.forEach((l, k) => text(l, MARGIN + 12, y + 28 + k * 29, 19, 600, '#475569'));
+          values.forEach((l, k) => text(l, MARGIN + LABEL_W, y + 28 + k * 29, 20, 400, '#0f172a'));
+          y += h;
+        });
+        y += 18;
+      }
     }
     const photos = (await Promise.all((card.photos || []).map(async (p) => ({ ...p, img: await loadImage(p.url) })))).filter((p) => p.img);
     const files = card.files || [];
@@ -283,11 +324,12 @@ async function docPages(doc, s) {
       ctx.fillRect(MARGIN, y + 34, W, 2);
       y += 50;
       const GAP = 18;
-      const cw = (W - GAP * 2) / 3;
+      const PER = doc.landscape ? 5 : 3;
+      const cw = (W - GAP * (PER - 1)) / PER;
       const ch = Math.round(cw * 0.75);
-      for (let i = 0; i < photos.length; i += 3) {
+      for (let i = 0; i < photos.length; i += PER) {
         if (y + ch + 40 > BOTTOM) newPage();
-        photos.slice(i, i + 3).forEach((p, k) => {
+        photos.slice(i, i + PER).forEach((p, k) => {
           const x = MARGIN + k * (cw + GAP);
           // The photo fills its frame, cut at the edges like on the phone.
           const scale = Math.max(cw / p.img.width, ch / p.img.height);

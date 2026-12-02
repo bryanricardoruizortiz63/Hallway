@@ -1378,7 +1378,7 @@ export async function downloadXlsx(filename, sheets, seal = {}, pdf = null) {
   if (format === 'pdf' && pdf?.cards) {
     const s = await sealDocument({ kind: 'export', items, ...seal, title, format: 'pdf' });
     const cards = await pdf.cards();
-    const doc = { title, subtitle: seal.details || null, tables: pdf.tables || [], cards, cardsHeading: pdf.cardsHeading || null, cardsFirst: !!pdf.cardsFirst };
+    const doc = { title, subtitle: seal.details || null, tables: pdf.tables || [], cards, cardsHeading: pdf.cardsHeading || null, cardsFirst: !!pdf.cardsFirst, landscape: pdf.landscape !== false };
     await docs.offerFile(await docs.docPdf(doc, s), filename.replace(/\.xlsx$/, '.pdf'));
     return;
   }
