@@ -150,7 +150,8 @@ export async function absencesListView({ el, query, isCurrent }) {
   let seq = 0;
 
   $('[data-export]', el)?.addEventListener('click', (e) =>
-    busy(e.currentTarget, () => exportAbsencesXlsx(state.me.school.code, { from: filters.from, to: filters.to })),
+    // What the list shows: the dates, the state, the name typed and the person chosen.
+    busy(e.currentTarget, () => exportAbsencesXlsx(state.me.school.code, { ...filters, person: selected?.full_name })),
   );
 
   async function load() {

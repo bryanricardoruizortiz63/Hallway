@@ -1369,18 +1369,22 @@ const PDF_MAX_ROWS = 1500;
  * pdf (optional), for the PDF instead of one table per sheet: { tables: the sheets that go as tables, cards: async () =>
  * records in sections (see docs.js), cardsHeading, max: how many records fit }.
  */
-export async function downloadXlsx(filename, sheets, seal = {}, pdf = null) {
+export async function downloadXlsx(filename, sheets, seal = {}, pdf = null, check = null) {
   const docs = await import('./docs.js');
   const title = seal.title || filename.replace(/\.xlsx$/, '').replace(/_/g, ' ');
-  const format = await docs.chooseFormat(title);
-  if (!format) return;
+  const format = await docs.chooseFormat(title, check);
+  if (!format) return null;
   const items = sheets[0]?.rows?.length || 0;
+  if (format === 'pdf' && pdf?.tables?.length) {
+    const total = pdf.tables.reduce((n, sh) => n + (sh.rows?.length || 0), 0);
+    if (total > PDF_MAX_ROWS) throw new ApiError(`Son ${total} filas: demasiadas para un PDF. Descárgalo en Excel o elige un período más corto.`);
+  }
   if (format === 'pdf' && pdf?.cards) {
     const s = await sealDocument({ kind: 'export', items, ...seal, title, format: 'pdf' });
     const cards = await pdf.cards();
     const doc = { title, subtitle: seal.details || null, tables: pdf.tables || [], cards, cardsHeading: pdf.cardsHeading || null, cardsFirst: !!pdf.cardsFirst, landscape: pdf.landscape !== false };
     await docs.offerFile(await docs.docPdf(doc, s), filename.replace(/\.xlsx$/, '.pdf'));
-    return;
+    return format;
   }
   if (format === 'pdf') {
     // Each page is a picture: thousands of rows would be a file too big for a phone.
@@ -1392,7 +1396,7 @@ export async function downloadXlsx(filename, sheets, seal = {}, pdf = null) {
     const subtitle = [seal.details, sheets.length > 1 ? sheets.map((sh) => sh.name).join(' · ') : null].filter(Boolean).join(' · ');
     const pdf = await docs.tablesPdf({ title, subtitle: subtitle || null, sheets }, s);
     await docs.offerFile(pdf, filename.replace(/\.xlsx$/, '.pdf'));
-    return;
+    return format;
   }
   let all = sheets;
   try {
@@ -1408,6 +1412,7 @@ export async function downloadXlsx(filename, sheets, seal = {}, pdf = null) {
     return new Blob([await lockXlsx(new Uint8Array(await xlsx.arrayBuffer()), pin)], { type: xlsx.type });
   };
   await docs.offerFile(xlsx, filename);
+  return format;
 }
 
 // ---- Datos y reportes ------------------------------------------------------------
@@ -1502,23 +1507,87 @@ function absenceRow(a, cancelReasons = new Map()) {
   ];
 }
 
-const absencesQuery = ({ from, to } = {}) => () => {
-  let q = sb.from('absences_v').select('*');
-  if (from) q = q.gte('end_date', from);
-  if (to) q = q.lte('start_date', to);
-  return q.order('start_date').order('id');
+/** The same filters as the list of absences (schoolAbsences), without its limit of 500. */
+const absencesQuery = ({ from, to, status, q, user_id: userId } = {}) => () => {
+  let query = sb.from('absences_v').select('*');
+  if (from) query = query.gte('end_date', from);
+  if (to) query = query.lte('start_date', to);
+  if (status === 'active') query = query.neq('status', 'cancelled');
+  else if (['pending', 'received', 'cancelled'].includes(status)) query = query.eq('status', status);
+  if (q) query = query.ilike('employee_name', `%${q.replace(/[%_,()]/g, ' ').slice(0, 100)}%`);
+  if (userId) query = query.eq('user_id', userId);
+  return query.order('start_date').order('id');
 };
 
-export async function exportAbsencesXlsx(code, { from, to } = {}) {
-  const rows = await fetchAll(absencesQuery({ from, to }));
+const ABSENCE_FILTER_STATUS = { active: 'Activas', pending: 'Por confirmar', received: 'Recibidas', cancelled: 'Canceladas' };
+// The photos a PDF page can draw (a HEIC one goes in the ZIP and is named on the page).
+const DRAWABLE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const PDF_EXCUSE_PHOTOS = 6;
+
+/**
+ * Each absence with excuse documents, as a section of the PDF: who, when, the type, and its photos (the other
+ * documents by name). Only the excuse: the material left for whoever covers isn't.
+ */
+async function excuseCards(rows, files) {
+  const byAbsence = new Map();
+  for (const f of files) byAbsence.set(f.absence_id, [...(byAbsence.get(f.absence_id) || []), f]);
+  const photos = files.filter((f) => DRAWABLE.includes(f.mime));
+  const urls = new Map();
+  for (let i = 0; i < photos.length; i += 100) {
+    for (const [k, v] of await signedUrls(BUCKET, photos.slice(i, i + 100).map((f) => f.path))) urls.set(k, v);
+  }
+  return rows.filter((a) => byAbsence.has(a.id)).map((a) => {
+    const mine = byAbsence.get(a.id);
+    const drawable = mine.filter((f) => DRAWABLE.includes(f.mime) && urls.get(f.path));
+    const shown = drawable.slice(0, PDF_EXCUSE_PHOTOS);
+    return {
+      title: `${a.employee_name} · ${a.start_date === a.end_date ? fmtDate(a.start_date) : `${fmtDate(a.start_date)} – ${fmtDate(a.end_date)}`}`,
+      tag: STATUS[a.status]?.label,
+      sections: [{ heading: 'Ausencia', rows: [
+        ['Horario', scheduleLabel(a)],
+        ['Tipo', CATEGORIES[a.category] || null],
+        ['Causa', a.reason],
+      ] }],
+      evidenceHeading: 'Excusa',
+      photos: shown.map((f) => ({ url: urls.get(f.path), caption: `${f.original_name} · ${f.uploaded_by_name || ''}`.replace(/ · $/, '') })),
+      files: mine.filter((f) => !shown.includes(f)).filter((f) => !drawable.includes(f)).map((f) => f.original_name),
+      evidenceNote: drawable.length > shown.length ? `Y ${drawable.length - shown.length} fotos más: se ven en la ausencia, en la app.` : null,
+    };
+  });
+}
+
+/**
+ * The absences of the list as it's filtered (dates, state, name or one person), in Excel or PDF. The PDF carries
+ * the excuses' photos; asked, they are also saved apart, as they were uploaded, in a ZIP (to zoom in).
+ */
+export async function exportAbsencesXlsx(code, { from, to, status, q, user_id: userId, person } = {}) {
+  const rows = await fetchAll(absencesQuery({ from, to, status, q, user_id: userId }));
   const history = await fetchByIds('absence_history', 'absence_id', rows.filter((a) => a.status === 'cancelled').map((a) => a.id));
   const reasons = new Map(history.filter((h) => h.action === 'cancelled').map((h) => [h.absence_id, h.note]));
-  const suffix = from || to ? `_${from || 'inicio'}_${to || 'hoy'}` : '';
-  await downloadXlsx(
-    `ausencias_${code}${suffix}.xlsx`,
-    [{ name: 'Ausencias', columns: ABSENCE_COLUMNS, rows: rows.map((a) => absenceRow(a, reasons)) }],
-    { title: 'Ausencias del personal', details: from || to ? `${from || 'inicio'} – ${to || 'hoy'}` : null },
-  );
+  const files = (await fetchByIds('attachments', 'absence_id', rows.map((a) => a.id),
+    'id, absence_id, path, original_name, mime, size, uploaded_by_name, for_cover, created_at')).filter((f) => !f.for_cover);
+  const names = [...new Set(rows.map((a) => a.employee_name))];
+  const who = userId ? person || (names.length === 1 ? names[0] : null) : null;
+  const details = [
+    who ? `Empleado: ${who}` : q ? `Nombre: «${q}»` : null,
+    from || to ? `${from || 'inicio'} – ${to || 'hoy'}` : null,
+    ABSENCE_FILTER_STATUS[status] ? `Estado: ${ABSENCE_FILTER_STATUS[status]}` : null,
+  ].filter(Boolean).join(' · ');
+  const slug = (who || q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
+  const suffix = `${slug ? `_${slug}` : ''}${from || to ? `_${from || 'inicio'}_${to || 'hoy'}` : ''}`;
+  const sheets = [{ name: 'Ausencias', columns: ABSENCE_COLUMNS, rows: rows.map((a) => absenceRow(a, reasons)) }];
+  const check = files.length
+    ? { label: `Descargar también aparte las fotos y documentos de las excusas (${files.length})`,
+        hint: 'En un ZIP, tal como se subieron, para verlos con zoom. En el PDF salen de todos modos.', checked: false }
+    : null;
+  const format = await downloadXlsx(`ausencias_${code}${suffix}.xlsx`, sheets,
+    { title: 'Ausencias del personal', details: details || null },
+    files.length ? { tables: sheets, cards: () => excuseCards(rows, files), cardsHeading: 'Excusas', landscape: false } : null,
+    check);
+  if (format && check?.checked) {
+    await exportArchiveZip({ code }, { from: from || 'inicio', to: to || 'hoy', absences: rows, attachments: files },
+      () => {}, `excusas_${code}${suffix}.zip`);
+  }
 }
 
 export async function exportEmployeesXlsx(code) {
@@ -1677,7 +1746,7 @@ export function exportArchiveXlsx(school, data) {
 }
 
 /** Downloads every document of the period and saves them in one ZIP. onProgress(done, total). */
-export async function exportArchiveZip(school, data, onProgress = () => {}) {
+export async function exportArchiveZip(school, data, onProgress = () => {}, name = null) {
   const paths = zipPaths(data);
   const files = [];
   const failed = [];
@@ -1708,7 +1777,10 @@ export async function exportArchiveZip(school, data, onProgress = () => {}) {
     throw new ApiError(`No se pudieron descargar ${failed.length} documento(s). Revisa tu conexión e inténtalo de nuevo.`);
   }
   files.sort((a, b) => a.name.localeCompare(b.name));
-  download(`documentos_${school.code}_${data.from}_${data.to}.zip`, zip(files));
+  const zipName = name || `documentos_${school.code}_${data.from}_${data.to}.zip`;
+  // From an export: offered like the document (a tap to save it, also on a phone).
+  if (name) return (await import('./docs.js')).offerFile(new Blob([zip(files)], { type: 'application/zip' }), zipName);
+  download(zipName, zip(files));
 }
 
 /**

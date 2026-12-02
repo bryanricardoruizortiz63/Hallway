@@ -237,11 +237,8 @@ async function docPages(doc, s) {
   const LABEL_W = 300;
   const drawCards = async () => {
   for (const card of doc.cards || []) {
-    if (doc.cardsHeading && card === doc.cards[0]) {
-      if (y + 120 > BOTTOM) newPage();
-      text(doc.cardsHeading, MARGIN, y + 30, 26, 700, '#0f172a');
-      y += 52;
-    }
+    // The heading goes with its first record: not alone at the end of a page.
+    const head = doc.cardsHeading && card === doc.cards[0] ? 52 : 0;
     const titleLines = wrapText(ctx, card.title, 26, 700, W - 260);
     const barH = titleLines.length * 34 + 28;
     const secs = (card.sections || [])
@@ -264,9 +261,13 @@ async function docPages(doc, s) {
     // The first row of photos stays with its ticket when the whole of it fits on a page.
     const per = doc.landscape ? 5 : 3;
     const firstPhotos = card.photos?.length ? 50 + Math.round(((W - 18 * (per - 1)) / per) * 0.75) + 66 : 0;
-    const need = barH + 18 + (columns ? colsH : 160);
+    const need = head + barH + 18 + (columns ? colsH : 160);
     if (y + need + firstPhotos > BOTTOM && need + firstPhotos <= BOTTOM - MARGIN) newPage();
     else if (y + need > BOTTOM) newPage();
+    if (head) {
+      text(doc.cardsHeading, MARGIN, y + 30, 26, 700, '#0f172a');
+      y += head;
+    }
     ctx.fillStyle = '#1e4fd8';
     roundRect(ctx, MARGIN, y, W, barH, 14);
     ctx.fill();
@@ -319,7 +320,7 @@ async function docPages(doc, s) {
     const files = card.files || [];
     if (photos.length || files.length || card.evidenceNote) {
       if (y + 100 > BOTTOM) newPage();
-      text(t('Evidencia').toUpperCase(), MARGIN + 4, y + 22, 18, 700, '#1e4fd8');
+      text(t(card.evidenceHeading || 'Evidencia').toUpperCase(), MARGIN + 4, y + 22, 18, 700, '#1e4fd8');
       ctx.fillStyle = '#c7d4f5';
       ctx.fillRect(MARGIN, y + 34, W, 2);
       y += 50;
@@ -729,9 +730,10 @@ export async function offerFile(blob, name) {
 
 /**
  * «¿En qué formato?»: 'pdf', 'excel' or null (closed). The same choice for every export of the app; the last one
- * chosen comes first next time.
+ * chosen comes first next time. check: { label, hint } adds a box to tick (e.g. «also download the photos apart»);
+ * its answer is left in check.checked.
  */
-export function chooseFormat(title) {
+export function chooseFormat(title, check = null) {
   let last = 'excel';
   try {
     last = localStorage.getItem('lah:export-format') || 'excel';
@@ -752,7 +754,12 @@ export function chooseFormat(title) {
           <span class="format-badge is-xlsx">XLSX</span>
           <span><strong>Excel</strong><small>${t('Para ordenar, filtrar o sacar cuentas (también abre en Google Sheets y Numbers).')}</small></span>
         </button>
-      </div>`,
+      </div>
+      ${check ? html`<label class="toggle format-extra">
+        <input type="checkbox" data-format-extra>
+        <span class="toggle-ui"></span>
+        <span class="notify-text"><span>${check.label}</span>${check.hint ? html`<small>${check.hint}</small>` : ''}</span>
+      </label>` : ''}`,
       confirmText: t('Cancelar'),
       cancelText: '',
     });
@@ -763,6 +770,7 @@ export function chooseFormat(title) {
     for (const b of box?.querySelectorAll('[data-format]') || []) {
       b.addEventListener('click', () => {
         picked = b.dataset.format;
+        if (check) check.checked = !!box.querySelector('[data-format-extra]')?.checked;
         try {
           localStorage.setItem('lah:export-format', picked);
         } catch {
