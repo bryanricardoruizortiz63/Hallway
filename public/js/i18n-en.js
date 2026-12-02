@@ -329,6 +329,22 @@ const until = (u) => u.replace(/^hoy$/, 'today').replace(/^hasta las? /, 'until 
 export const EN_PATTERNS = [
   [/^puede hacer todo menos (\d+) permisos? quitados?$/, (n) => `can do everything except ${n} ${n === '1' ? 'permission taken' : 'permissions taken'}`],
   // ---- Tickets (Soporte IT) ----
+  [/^Herramientas de (.+)$/, 'Tools of $1'],
+  [/^Tickets de (.+)$/, 'Tickets of $1'],
+  [/^Turnos de (.+)$/, 'Turns of $1'],
+  [/^¿(Ticket #\d+) ya se resolvió\?$/, '$1 already solved?'],
+  [/^Editar (Ticket #\d+)$/, 'Edit $1'],
+  [/^Ahora hay (1 ticket|\d+ tickets) en seguimiento\.$/, (n) => `There ${n.startsWith('1 ') ? 'is' : 'are'} ${n} in follow-up now.`],
+  [/^Y (\d+) fotos más: se ven en el ticket, en la app\.$/, 'And $1 more photos: they’re in the ticket, in the app.'],
+  [/^Son (\d+) tickets: demasiados para un PDF con fotos\. Descárgalo en Excel, o elige menos fechas o un filtro\.$/, '$1 tickets: too many for a PDF with photos. Download it in Excel, or choose fewer dates or a filter.'],
+  [/^(.+) · Ya estaba cerrado: queda cancelado, con el motivo, en su historial\. Se le avisa a (.+)\.$/, '$1 · It was already closed: it stays cancelled, with the reason, in its history. $2 is notified.'],
+  [/^Fue al salón (.+)$/, 'Went to the room $1'],
+  [/^Pidió que viniera (un estudiante|a la oficina) · (.+)$/, (who, at) => `Asked ${who === 'un estudiante' ? 'for a student to come' : 'them to come to the office'} · ${at}`],
+  [/^Vino a la oficina · (.+)$/, 'Came to the office · $1'],
+  [/^Cambió (?=el problema|el detalle|cómo terminó|lo que se realizó|el tiempo de trabajo)(.+)$/, (what) => `Changed ${what
+    .replace(/el problema/g, 'the problem').replace(/el detalle/g, 'the detail').replace(/cómo terminó/g, 'how it ended')
+    .replace(/lo que se realizó/g, 'what was done').replace(/el tiempo de trabajo/g, 'the work time')
+    .replace(/necesita seguimiento/g, 'needs follow-up').replace(/resuelto/g, 'resolved').replace(/\. Por qué: /, '. Why: ')}`],
   [/^Añadió evidencia \((\d+)\): (.+)$/, 'Added evidence ($1): $2'],
   [/^(\d+) archivos añadidos al ticket$/, '$1 files added to the ticket'],
   [/^(1 foto o archivo|(\d+) fotos o archivos) para añadir$/, (all, n) => `${n || 1} ${n ? 'photos or files' : 'photo or file'} to add`],

@@ -9,6 +9,8 @@ import {
   testPush,
   updateAdminProfile,
   updateMyContact,
+  myTicketFollowup,
+  setMyTicketFollowup,
 } from '../backend.js';
 import { $, busy, can, dialog, historyFull, roomName, fmtTime, formValues, html, isAdmin, isManager, isStaff, moduleOn, pathModule, raw, reportsOwn, rolesLabel, timeAgo, toast, todayStr } from '../lib.js';
 import { locale } from '../i18n.js';
@@ -277,16 +279,75 @@ function bindNotifyCard(el, user) {
   });
 }
 
-/** Mi perfil › Notificaciones: alerts on this phone, and which kinds of notices sound. */
+const DAY_CHIPS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [7, 'Dom']];
+
+/**
+ * «Tickets en seguimiento» (whoever attends Soporte IT): on the chosen days and time, every 1, 2 or 4 weeks, a notice
+ * with the tickets closed as «Necesita seguimiento», to leave them so or close them.
+ */
+function followupCard(f) {
+  if (!f) return '';
+  const days = new Set(f.days || [5]);
+  return html`<section class="card stack" data-followup>
+    <h2 class="card-title">${icon('refresh')} Tickets en seguimiento</h2>
+    <p class="hint">Un aviso con los tickets que cerraste como «Necesita seguimiento», para decidir si siguen así o los cierras.
+      ${f.pending ? `Ahora hay ${f.pending === 1 ? '1 ticket' : `${f.pending} tickets`} en seguimiento.` : 'Ahora no hay ninguno.'}</p>
+    <label class="toggle notify-row">
+      <input type="checkbox" name="enabled" ${f.enabled ? 'checked' : ''}>
+      <span class="toggle-ui"></span><span class="notify-text"><span>Recibir el aviso</span><small>Solo llega si hay tickets en seguimiento.</small></span></label>
+    <div class="stack" data-followup-fields ${f.enabled ? '' : 'hidden'}>
+      <span class="field-label">Qué días</span>
+      <div class="chips" role="group" aria-label="Qué días">
+        ${DAY_CHIPS.map(([n, label]) => html`<label class="chip"><input type="checkbox" name="day" value="${n}" ${days.has(n) ? 'checked' : ''}><span>${label}</span></label>`)}
+      </div>
+      <div class="grid2">
+        <label class="field"><span>A qué hora</span><input type="time" name="at_time" value="${f.at_time || '09:00'}"></label>
+        <label class="field"><span>Cada cuánto</span><select name="every_weeks">
+          ${[[1, 'Cada semana'], [2, 'Cada 2 semanas'], [4, 'Cada 4 semanas']].map(([n, label]) => html`<option value="${n}" ${n === f.every_weeks ? 'selected' : ''}>${label}</option>`)}
+        </select></label>
+      </div>
+      <label class="field"><span>Qué tickets</span><select name="min_days">
+        ${[[0, 'Todos los que necesitan seguimiento'], [3, 'Los que llevan 3 días o más'], [7, 'Los que llevan 1 semana o más'],
+          [14, 'Los que llevan 2 semanas o más'], [30, 'Los que llevan 1 mes o más']]
+          .map(([n, label]) => html`<option value="${n}" ${n === f.min_days ? 'selected' : ''}>${label}</option>`)}
+      </select></label>
+    </div>
+    <button type="button" class="btn btn-primary btn-block" data-followup-save>${icon('check', 18)} Guardar</button>
+  </section>`;
+}
+
+function bindFollowup(el) {
+  const card = $('[data-followup]', el);
+  if (!card) return;
+  const enabled = card.querySelector('[name=enabled]');
+  enabled.addEventListener('change', () => { $('[data-followup-fields]', card).hidden = !enabled.checked; });
+  $('[data-followup-save]', card).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    const days = [...card.querySelectorAll('[name=day]:checked')].map((c) => Number(c.value));
+    if (enabled.checked && !days.length) throw new Error('Elige al menos un día.');
+    await setMyTicketFollowup({
+      enabled: enabled.checked,
+      days: days.length ? days : [5],
+      at_time: card.querySelector('[name=at_time]').value || '09:00',
+      every_weeks: Number(card.querySelector('[name=every_weeks]').value),
+      min_days: Number(card.querySelector('[name=min_days]').value),
+    });
+    toast(enabled.checked ? 'Aviso de seguimiento guardado' : 'Aviso de seguimiento apagado', 'ok');
+  }));
+}
+
+/** Mi perfil › Notificaciones: alerts on this phone, which kinds of notices sound and the follow-up of tickets. */
 export async function notifySettingsView({ el }) {
   const { user, school } = state.me;
+  const followup = await myTicketFollowup();
   el.innerHTML = String(html`<div class="stack">
     <div data-push-slot></div>
     ${notifyCard(user, school)}
+    ${followupCard(followup)}
     <a class="btn btn-ghost btn-block" href="#/notifications">${icon('bell', 18)} Ver mis avisos</a>
   </div>`);
   pushCard($('[data-push-slot]', el));
   bindNotifyCard(el, user);
+  bindFollowup(el);
 }
 
 export async function profileView({ el }) {

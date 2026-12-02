@@ -6,13 +6,13 @@
 //   * Ticket manual: for whoever couldn't ask in the app, or something that came another way (an email from a parent,
 //     a phone call…). It stays open in the line, or is entered already closed with what was done and how long it took.
 //   * Mis tickets: every ticket a person asked for, with what was done.
-import { createTicket, downloadXlsx, myTickets, servicesOverview, serviceTickets, ticketPeople } from '../backend.js';
+import { createTicket, downloadXlsx, myTickets, servicesOverview, serviceTickets, ticketFilesFor, ticketPeople } from '../backend.js';
 import { $, busy, can, fmtDateTime, html, toast, todayStr } from '../lib.js';
 import { icon } from '../icons.js';
 import { go, state } from '../store.js';
 import { empty } from './common.js';
 import { bars, countBy, fmtMinutes, localDay, rangePicker, sizeBars, slug, tile } from './panels.js';
-import { CHANNELS, isOtherReason, MAX_MINUTES, MINUTES_ERROR, minutesText, OUTCOMES, placeText, SEVERITY, SUPPORT_OUTCOMES } from './turns.js';
+import { CHANNELS, isOtherReason, MAX_MINUTES, MINUTES_ERROR, minutesText, ticketCard, OUTCOMES, placeText, SEVERITY, SUPPORT_OUTCOMES } from './turns.js';
 import { xDate } from '../xlsx.js';
 
 const OPEN = ['waiting', 'called', 'sent', 'arrived', 'on_the_way', 'returning'];
@@ -90,6 +90,8 @@ export async function ticketsView(ctx) {
   let all = [];
   const f = { text: '', reason: '', who: '', state: '', tech: '', channel: '' };
   const LIMIT = 200;
+  // A PDF with every ticket in sections and its photos: more than this is a file too big for a phone.
+  const PDF_TICKETS = 150;
 
   el.innerHTML = String(html`<div class="stack">
     ${service.serves ? html`<a class="btn btn-secondary btn-block" href="#/turns/tickets/${id}/new">${icon('plus', 18)} Registrar un ticket manual</a>` : ''}
@@ -113,7 +115,13 @@ export async function ticketsView(ctx) {
     <div class="stack" data-body></div>
   </div>`);
   const body = $('[data-body]', el);
-  const range = rangePicker($('[data-range]', el), 'month', () => load());
+  // From «Buscar en tu servicio» or the follow-up notice: the whole school year, with what was asked.
+  const asked = { text: ctx.query?.get('q') || '', state: ctx.query?.get('state') || '' };
+  if (!['', 'open', 'attended', 'referred', 'cancelled'].includes(asked.state)) asked.state = '';
+  Object.assign(f, asked);
+  $('[data-f="text"]', el).value = f.text;
+  $('[data-f="state"]', el).value = f.state;
+  const range = rangePicker($('[data-range]', el), f.text || f.state ? 'year' : 'month', () => load());
 
   const words = (t) => [t.ticket_no, t.reason, t.note, t.resolution, t.room, t.created_by_name, t.handled_by_name, t.entered_by_name]
     .filter((x) => x !== null && x !== undefined).join(' ').toLowerCase();
@@ -234,9 +242,8 @@ export async function ticketsView(ctx) {
         { header: 'Último', width: 12 }],
       rows: group(keyOf).map(([k, g]) => [k, g.n, g.done, g.follow, g.open, g.minutes, xDate(localDay(g.last))]),
     });
-    return downloadXlsx(`tickets_${slug(service.name)}_${r.from}_${r.to}.xlsx`, [
-      {
-        name: 'Resumen',
+    const summarySheet = {
+      name: 'Resumen',
         columns: [{ header: 'Dato', width: 36 }, { header: 'Valor', width: 30 }],
         rows: [
           ['Servicio', service.name], ['Desde', xDate(r.from)], ['Hasta', xDate(r.to)],
@@ -246,7 +253,15 @@ export async function ticketsView(ctx) {
           ['Tiempo de trabajo total (min)', x.minutes], ['Tiempo de trabajo por ticket (min)', round(x.avgWork)],
           ['Primera respuesta promedio (min)', round(x.avgAnswer)], ['De que se pidió a que se cerró, promedio (min)', round(x.avgTotal)],
         ],
-      },
+    };
+    const groupSheets = [
+      groupSheet('Por problema', 'Problema', (t) => t.reason || 'Sin problema'),
+      groupSheet('Por persona', 'Persona', (t) => t.created_by_name),
+      groupSheet('Por lugar', 'Lugar', (t) => placeText(t.room)),
+      groupSheet('Por quién atendió', 'Atendió', (t) => t.handled_by_name || 'Sin atender'),
+    ];
+    return downloadXlsx(`tickets_${slug(service.name)}_${r.from}_${r.to}.xlsx`, [
+      summarySheet,
       {
         name: 'Tickets',
         columns: [
@@ -266,16 +281,24 @@ export async function ticketsView(ctx) {
           t.status === 'cancelled' ? t.cancel_reason : null,
         ]),
       },
-      groupSheet('Por problema', 'Problema', (t) => t.reason || 'Sin problema'),
-      groupSheet('Por persona', 'Persona', (t) => t.created_by_name),
-      groupSheet('Por lugar', 'Lugar', (t) => placeText(t.room)),
-      groupSheet('Por quién atendió', 'Atendió', (t) => t.handled_by_name || 'Sin atender'),
+      ...groupSheets,
     ], {
       title: `Tickets de ${service.name}`,
       details: [`Del ${xDateText(r.from)} al ${xDateText(r.to)}`, ...filters].join(' · '),
       from: r.from,
       to: r.to,
       items: rows.length,
+    }, {
+      // The PDF: the summary and the totals as tables, then each ticket in sections, with its photos.
+      tables: [summarySheet, ...groupSheets],
+      cardsHeading: 'Detalle de cada ticket',
+      cards: async () => {
+        if (rows.length > PDF_TICKETS) {
+          throw new Error(`Son ${rows.length} tickets: demasiados para un PDF con fotos. Descárgalo en Excel, o elige menos fechas o un filtro.`);
+        }
+        const files = await ticketFilesFor(rows.map((t) => t.id));
+        return [...rows].reverse().map((t) => ticketCard({ ...t, service_name: service.name }, files.get(t.id) || []));
+      },
     });
   }
 
