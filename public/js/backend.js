@@ -978,6 +978,28 @@ export const noteTurnResolution = (id, text) => rpc('note_turn_resolution', { p_
 /** Closes a ticket: outcome attended | referred, what was done and how long it took (minutes). */
 export const closeTicket = (id, outcome, resolution, minutes) =>
   rpc('close_ticket', { p_id: id, p_outcome: outcome, p_resolution: resolution, p_minutes: minutes });
+/**
+ * Changes a ticket (whoever attends the service): { reason, note, room, severity, outcome, resolution, minutes, why }.
+ * Undefined leaves a field as it is.
+ */
+export const editTicket = (id, v) =>
+  rpc('edit_ticket', {
+    p_id: id,
+    p_reason: v.reason ?? null,
+    p_note: v.note ?? null,
+    p_room: v.room ?? null,
+    p_severity: v.severity ?? null,
+    p_outcome: v.outcome ?? null,
+    p_resolution: v.resolution ?? null,
+    p_minutes: v.minutes ?? null,
+    p_why: v.why || null,
+  });
+/** Cancels a ticket, also one already done, with why. */
+export const cancelTicket = (id, why) => rpc('cancel_ticket', { p_id: id, p_why: why });
+/** My notice of the tickets that need follow-up (null if I don't attend Soporte IT). */
+export const myTicketFollowup = () => rpc('my_ticket_followup').catch(() => null);
+export const setMyTicketFollowup = (v) =>
+  rpc('set_my_ticket_followup', { p_enabled: v.enabled, p_days: v.days, p_at_time: v.at_time, p_every_weeks: v.every_weeks, p_min_days: v.min_days });
 /** How long a closed ticket's work took. */
 export const setTicketMinutes = (id, minutes) => rpc('set_ticket_minutes', { p_id: id, p_minutes: minutes });
 /**
@@ -1055,6 +1077,21 @@ export async function addTicketFiles(me, id, files) {
     if (uploaded.length) sb.storage.from(TICKETS_BUCKET).remove(uploaded.map((f) => f.path)).catch(() => {});
     throw err;
   }
+}
+
+/** The photos and files of many tickets (whoever sees them), each with a link that lasts 10 minutes: { request_id: [files] }. */
+export async function ticketFilesFor(ids) {
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const files = await run(sb.from('service_request_files')
+      .select('id, request_id, path, original_name, mime, size, uploaded_by_name, created_at').in('request_id', ids.slice(i, i + 100)).order('id'));
+    if (files.length) {
+      const urls = await signedUrls(TICKETS_BUCKET, files.map((f) => f.path));
+      for (const f of files) f.url = urls.get(f.path);
+    }
+    for (const f of files) out.set(f.request_id, [...(out.get(f.request_id) || []), f]);
+  }
+  return out;
 }
 
 /** «Mis tickets»: every ticket I asked for. */
@@ -1328,12 +1365,23 @@ export const verifyDocument = (code) => rpc('verify_document', { p_code: code })
 /** More than this, the PDF would have hundreds of pages: Excel is the right format. */
 const PDF_MAX_ROWS = 1500;
 
-export async function downloadXlsx(filename, sheets, seal = {}) {
+/**
+ * pdf (optional), for the PDF instead of one table per sheet: { tables: the sheets that go as tables, cards: async () =>
+ * records in sections (see docs.js), cardsHeading, max: how many records fit }.
+ */
+export async function downloadXlsx(filename, sheets, seal = {}, pdf = null) {
   const docs = await import('./docs.js');
   const title = seal.title || filename.replace(/\.xlsx$/, '').replace(/_/g, ' ');
   const format = await docs.chooseFormat(title);
   if (!format) return;
   const items = sheets[0]?.rows?.length || 0;
+  if (format === 'pdf' && pdf?.cards) {
+    const s = await sealDocument({ kind: 'export', items, ...seal, title, format: 'pdf' });
+    const cards = await pdf.cards();
+    const doc = { title, subtitle: seal.details || null, tables: pdf.tables || [], cards, cardsHeading: pdf.cardsHeading || null, cardsFirst: !!pdf.cardsFirst, landscape: pdf.landscape !== false };
+    await docs.offerFile(await docs.docPdf(doc, s), filename.replace(/\.xlsx$/, '.pdf'));
+    return;
+  }
   if (format === 'pdf') {
     // Each page is a picture: thousands of rows would be a file too big for a phone.
     const total = sheets.reduce((n, sh) => n + (sh.rows?.length || 0), 0);

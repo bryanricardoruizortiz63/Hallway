@@ -32,6 +32,8 @@ import {
   ticketHistory,
   ticketFiles,
   addTicketFiles,
+  editTicket,
+  cancelTicket,
 } from '../backend.js';
 import { $, busy, can, dialog, moduleOn, schoolIcon, serviceOn, fmtDate, fmtDateTime, fmtTime, getSchoolRoles, html, timeAgo, toast, todayStr } from '../lib.js';
 import { icon } from '../icons.js';
@@ -764,11 +766,13 @@ export async function turnsView(ctx) {
             ${waiting.length
               ? html`<div class="list">${waiting.map((t) => queueItem(t, me, service))}</div>`
               : html`<p class="hint">No hay nadie en fila${active.length ? '' : ' ni en curso'}.</p>`}
-            <div class="alert-actions service-rows" data-service-actions>
-              ${serviceActions(service).map(([href, ic, title, sub]) => html`<a class="alert-action" href="${href}">
-                <span class="service-icon">${icon(ic, 22)}</span>
-                <span class="service-text"><strong>${title}</strong><small>${sub}</small></span>
-                ${icon('chevron', 18)}</a>`)}
+            <div class="service-tools" data-service-actions>
+              <p class="service-tools-title">${icon('sliders', 16)} Herramientas de ${service.name}</p>
+              <div class="tool-grid">
+                ${serviceActions(service).map(([href, ic, title, sub]) => html`<a class="tool-tile" href="${href}">
+                  <span class="tool-icon">${icon(ic, 20)}</span>
+                  <span class="tool-text"><strong>${title}</strong><small>${sub}</small></span></a>`)}
+              </div>
             </div>
           </section>`;
         })}
@@ -1528,6 +1532,67 @@ function bindChat(el, t, reload) {
 /** «45 min», «1 h 20 min». */
 export const minutesText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 
+/**
+ * «Editar ticket»: the problem, the detail, where, how serious and, once done, how it ended, what was done and how
+ * long it took. outcome: start with that ending chosen («Ya se resolvió: cerrarlo»). Resolves true if saved.
+ */
+async function editTicketDialog(t, service, outcome = null) {
+  const done = t.status === 'done';
+  const pick = outcome || t.outcome;
+  const reasons = service.reasons || [];
+  const v = await dialog({
+    title: outcome === 'attended' ? `¿${ticketNo(t)} ya se resolvió?` : `Editar ${ticketNo(t)}`,
+    message: 'Cada cambio queda en el historial del ticket, con quién lo hizo y cuándo.',
+    body: html`
+      ${reasons.length ? html`<label class="field"><span>Problema</span><select name="reason">
+        ${reasons.map((r) => html`<option value="${r}" ${r === t.reason ? 'selected' : ''}>${r}</option>`)}</select></label>` : ''}
+      <label class="field"><span>Detalle</span>
+        <textarea name="note" rows="2" maxlength="500">${t.note || ''}</textarea></label>
+      <div class="grid2">
+        <label class="field"><span>Dónde</span><input name="room" maxlength="40" value="${t.room || ''}" autocomplete="off"></label>
+        <label class="field"><span>Gravedad</span><select name="severity">
+          ${[1, 2, 3, 4].map((n) => html`<option value="${n}" ${n === t.severity ? 'selected' : ''}>${SEVERITY[n].label}</option>`)}</select></label>
+      </div>
+      ${done ? html`
+        <div class="choices">
+          <label class="choice"><input type="radio" name="outcome" value="attended" ${pick !== 'referred' ? 'checked' : ''}><span><strong>Resuelto</strong></span></label>
+          <label class="choice"><input type="radio" name="outcome" value="referred" ${pick === 'referred' ? 'checked' : ''}><span><strong>Necesita seguimiento</strong></span></label>
+        </div>
+        <label class="field"><span>Qué se realizó</span>
+          <textarea name="resolution" rows="4" maxlength="1000" required>${t.resolution || ''}</textarea></label>
+        <label class="field"><span>Tiempo de trabajo (minutos)</span>
+          <input name="minutes" type="number" inputmode="numeric" min="1" max="${MAX_MINUTES}" value="${t.work_minutes || ''}"></label>` : ''}
+      <label class="field"><span>¿Por qué lo cambias? <em class="optional">opcional</em></span>
+        <input name="why" maxlength="300" placeholder="Ej. Llegó la pieza y quedó resuelto" autocomplete="off"></label>`,
+    confirmText: 'Guardar cambios',
+    cancelText: 'Volver',
+    onSubmit: async (f) => {
+      const change = {};
+      if (reasons.length && f.reason !== t.reason) change.reason = f.reason;
+      if ((f.note || '').trim() !== (t.note || '')) change.note = f.note.trim();
+      if ((f.room || '').trim() !== (t.room || '')) change.room = f.room.trim();
+      if (Number(f.severity) !== t.severity) change.severity = Number(f.severity);
+      if (done) {
+        if (f.outcome !== t.outcome) change.outcome = f.outcome;
+        if (!f.resolution.trim()) throw new Error('Escribe qué se realizó.');
+        if (f.resolution.trim() !== (t.resolution || '')) change.resolution = f.resolution.trim();
+        if (f.minutes) {
+          const m = Number(f.minutes);
+          if (!Number.isInteger(m) || m < 1 || m > MAX_MINUTES) throw new Error(MINUTES_ERROR);
+          if (m !== t.work_minutes) change.minutes = m;
+        }
+      }
+      if (isOtherReason(change.reason ?? t.reason) && !(change.note ?? t.note)) throw new Error('Escribe cuál es el problema.');
+      if (!Object.keys(change).length) return 'same';
+      await editTicket(t.id, { ...change, why: f.why });
+      return true;
+    },
+  });
+  if (v === 'same') toast('No cambiaste nada.');
+  else if (v) toast('Ticket actualizado', 'ok');
+  return v === true;
+}
+
 const isImage = (f) => /^image\//.test(f.mime || '');
 const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -1561,7 +1626,57 @@ function evidenceSection(t, files, canAdd) {
   </section>`;
 }
 
-/** One ticket, as evidence: everything about it and every change, in a PDF or an Excel. */
+/** How a ticket was attended: someone went to the room, or they came to the office. */
+function attendedText(t) {
+  if (t.on_the_way_at) return `Fue al salón ${t.handled_by_name || ''} · ${fmtDateTime(t.on_the_way_at)}`.replace('  ', ' ');
+  if (t.called_at) return `${t.visitor === 'student' ? 'Pidió que viniera un estudiante' : 'Pidió que viniera a la oficina'} · ${fmtDateTime(t.called_at)}`;
+  if (t.arrived_at) return `Vino a la oficina · ${fmtDateTime(t.arrived_at)}`;
+  return t.status === 'done' ? 'Se resolvió sin visita' : null;
+}
+
+/**
+ * A ticket for the PDF, in sections: who asked and what for, how it was attended, how it ended, and the evidence
+ * with its photos (up to 9; the rest are counted).
+ */
+export function ticketCard(t, files = []) {
+  const images = files.filter(isImage);
+  const photos = images.slice(0, 9).map((f) => ({ url: f.url, caption: `${f.uploaded_by_name} · ${fmtDateTime(f.created_at)}` }));
+  const state = t.status === 'cancelled' ? 'Cancelado' : t.status === 'done' ? (SUPPORT_OUTCOMES[t.outcome] || 'Cerrado') : 'Abierto';
+  return {
+    title: `${ticketNo(t)} · ${t.reason || 'Pedido de ayuda'}`,
+    tag: state,
+    sections: [
+      { heading: 'Solicitud', rows: [
+        ['Pidió', t.created_by_name],
+        ['Cuándo', fmtDateTime(t.created_at)],
+        ['Cómo llegó', CHANNELS[t.channel || 'app']],
+        ['Lo registró', t.entered_by_name],
+        ['Dónde', placeText(t.room)],
+        ['Gravedad', SEVERITY[t.severity]?.label],
+        ['Problema', t.reason],
+        ['Detalle', t.note],
+      ] },
+      { heading: 'Atención', rows: [
+        ['Estado', state],
+        ['Recibido', t.received_at ? [t.received_by_name, fmtDateTime(t.received_at)].filter(Boolean).join(' · ') : null],
+        ['Cómo se atendió', attendedText(t)],
+        ['Atendió', t.handled_by_name],
+        ['Empezó el trabajo', t.started_at ? fmtDateTime(t.started_at) : null],
+        ['Tiempo de trabajo', t.work_minutes ? minutesText(t.work_minutes) : null],
+      ] },
+      { heading: 'Cierre', rows: [
+        ['Qué se realizó', t.resolution],
+        ['Cerrado', t.closed_at ? `${fmtDateTime(t.closed_at)}${t.closed_by_name ? ` · ${t.closed_by_name}` : ''}` : null],
+        ['Por qué se canceló', t.status === 'cancelled' ? t.cancel_reason || null : null],
+      ] },
+    ],
+    photos,
+    files: files.filter((f) => !isImage(f)).map((f) => `${f.original_name} · ${f.uploaded_by_name} · ${fmtDateTime(f.created_at)}`),
+    evidenceNote: images.length > photos.length ? `Y ${images.length - photos.length} fotos más: se ven en el ticket, en la app.` : null,
+  };
+}
+
+/** One ticket, as evidence: everything about it and every change, in a PDF (with its photos) or an Excel. */
 function downloadTicket(t, events, files = []) {
   const rows = [
     ['Ticket', ticketNo(t)],
@@ -1600,7 +1715,16 @@ function downloadTicket(t, events, files = []) {
           rows: files.map((f) => [f.original_name, isImage(f) ? 'Foto' : 'Archivo', sizeText(f.size), f.uploaded_by_name, fmtDateTime(f.created_at)]),
         }]
       : []),
-  ], { title: `${ticketNo(t)} · ${t.service_name}`, details: supportTitle(t) });
+  ], { title: `${ticketNo(t)} · ${t.service_name}`, details: supportTitle(t) }, {
+    cards: async () => [ticketCard(t, files)],
+    cardsFirst: true,
+    tables: [{
+      name: 'Historial',
+      heading: 'Historial del ticket',
+      columns: [{ header: 'Cuándo', width: 18 }, { header: 'Quién', width: 20 }, { header: 'Qué hizo', width: 62, wrap: true }],
+      rows: (events || []).map((e) => [fmtDateTime(e.at), e.actor_name, e.what]),
+    }],
+  });
 }
 
 export async function turnDetailView(ctx) {
@@ -1660,9 +1784,14 @@ export async function turnDetailView(ctx) {
         ${formSection(t, service, form)}
         ${chatSection(t, service, messages)}
         ${changesSection(events)}
+        ${service.serves && isSupport(t) && t.status === 'done' && t.outcome === 'referred'
+          ? html`<button type="button" class="btn btn-primary btn-block" data-edit-ticket="attended">${icon('check', 18)} Ya se resolvió: cerrarlo</button>`
+          : ''}
+        ${service.serves && isSupport(t) && t.status !== 'cancelled'
+          ? html`<button type="button" class="btn btn-secondary btn-block" data-edit-ticket>${icon('edit', 18)} Editar ticket</button>`
+          : ''}
         ${service.serves && isSupport(t) && t.status === 'done'
-          ? html`<button type="button" class="btn btn-secondary btn-block" data-resolution>${icon('edit', 18)} ${t.resolution ? 'Cambiar lo que se realizó' : 'Anotar qué se realizó'}</button>
-            <button type="button" class="btn btn-secondary btn-block" data-minutes>${icon('clock', 18)} ${t.work_minutes ? 'Cambiar el tiempo de trabajo' : 'Anotar el tiempo de trabajo'}</button>`
+          ? html`<button type="button" class="btn btn-ghost-danger btn-block" data-cancel-ticket>${icon('x', 18)} Cancelar ticket</button>`
           : ''}
         ${isSupport(t) && (service.serves || t.created_by === me.id)
           ? html`<button type="button" class="btn btn-secondary btn-block" data-ticket-pdf>${icon('download', 18)} Descargar el ticket (PDF o Excel)</button>`
@@ -1714,6 +1843,30 @@ export async function turnDetailView(ctx) {
       if (!v) return;
       await restoreTurn(t.id, v.reason?.trim());
       toast('Turno repuesto: volvió a la fila', 'ok');
+      await load();
+    }));
+    for (const btn of el.querySelectorAll('[data-edit-ticket]')) {
+      btn.addEventListener('click', () => busy(btn, async () => {
+        if (await editTicketDialog(t, service, btn.dataset.editTicket || null)) await load();
+      }));
+    }
+    $('[data-cancel-ticket]', el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      const ok = await dialog({
+        title: '¿Cancelar este ticket?',
+        message: `${who(t)}. Ya estaba cerrado: queda cancelado, con el motivo, en su historial. Se le avisa a ${t.created_by_name}.`,
+        body: html`<label class="field"><span>¿Por qué?</span>
+          <textarea name="why" rows="3" maxlength="500" required placeholder="Ej. Se pidió por error"></textarea></label>`,
+        confirmText: 'Cancelar ticket',
+        cancelText: 'Volver',
+        danger: true,
+        onSubmit: async (f) => {
+          if (!f.why.trim()) throw new Error('Escribe por qué se cancela.');
+          await cancelTicket(t.id, f.why.trim());
+          return true;
+        },
+      });
+      if (!ok) return;
+      toast('Ticket cancelado', 'ok');
       await load();
     }));
     $('[data-minutes]', el)?.addEventListener('click', (e) =>

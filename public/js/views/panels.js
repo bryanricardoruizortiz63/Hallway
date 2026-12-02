@@ -49,7 +49,7 @@ import {
 import { icon } from '../icons.js';
 import { ringOnce, soundReady } from '../alarm.js';
 import { appIcon } from '../branding.js';
-import { state } from '../store.js';
+import { go, state } from '../store.js';
 import { xDate, xDateTime } from '../xlsx.js';
 import { empty } from './common.js';
 import { KINDS, URGENCY } from './maintenance.js';
@@ -248,6 +248,37 @@ async function fill(slot, isCurrent, build) {
 
 // ---- Service ---------------------------------------------------------------------------------
 
+/**
+ * «Buscar»: for whoever attends services, a search of their own turns (by student) or tickets (by number, problem,
+ * person or any word), one box per service. It opens the search with what was typed.
+ */
+export function serviceSearchCard(services) {
+  const mine = services.filter((s) => s.serves && s.active !== false);
+  if (!mine.length) return '';
+  return html`<section class="card stack" data-service-search>
+    <h2 class="card-title">${icon('search')} Buscar en tu servicio</h2>
+    ${mine.map((s) => html`<form class="search-row" data-search-service="${s.id}" data-mode="${s.mode}">
+      <label class="field"><span>${s.mode === 'support' ? `Tickets de ${s.name}` : `Turnos de ${s.name}`}</span>
+        <input type="search" name="q" autocomplete="off" spellcheck="false"
+          placeholder="${s.mode === 'support' ? 'Número, problema o persona' : 'Nombre del estudiante'}"></label>
+      <button class="btn btn-primary" type="submit" aria-label="Buscar">${icon('search', 18)}</button>
+    </form>`)}
+    <p class="hint">Busca en todo el año escolar. Ahí mismo puedes cambiar las fechas y los filtros.</p>
+  </section>`;
+}
+
+export function bindServiceSearch(el) {
+  for (const form of el.querySelectorAll('[data-search-service]')) {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = form.q.value.trim();
+      const id = form.dataset.searchService;
+      const base = form.dataset.mode === 'support' ? `/turns/tickets/${id}` : `/turns/panel/${id}/students`;
+      go(q ? `${base}?q=${encodeURIComponent(q)}` : base);
+    });
+  }
+}
+
 export async function servicePanelView(ctx) {
   const { el, params, isCurrent, setTitle } = ctx;
   const id = Number(params[0]);
@@ -270,6 +301,7 @@ export async function servicePanelView(ctx) {
   const groups = schoolCalendar(state.me.school).groups;
 
   el.innerHTML = String(html`<div class="stack">
+    ${service.serves ? serviceSearchCard([service]) : ''}
     <div data-range></div>
     <section class="card stack panel-filters" data-filters>
       <div class="grid2">
@@ -291,6 +323,7 @@ export async function servicePanelView(ctx) {
       : `Ves los turnos que atendiste tú${people.colleagues.some((c) => c.mine?.status === 'approved') ? ' y los de quien te dio permiso' : ''}. Ni el panel ni el Excel incluyen las notas de los maestros, salvo lo que escriben como motivo cuando eligen «Otro».`}</p>
   </div>`);
   const body = $('[data-body]', el);
+  bindServiceSearch(el);
   const range = rangePicker($('[data-range]', el), day ? { from: day, to: day } : 'month', () => load());
 
   /** The period's turns, with the hours, the grade or group and who attended chosen here. */
@@ -745,6 +778,8 @@ export async function serviceStudentsView(ctx) {
   const results = $('[data-results]', el);
   const range = rangePicker($('[data-range]', el), 'year', () => load());
   const q = $('[data-q]', el);
+  // From «Buscar en tu servicio».
+  q.value = ctx.query?.get('q') || '';
   const grade = $('[data-grade]', el);
   const min = $('[data-min]', el);
   const sort = $('[data-sort]', el);

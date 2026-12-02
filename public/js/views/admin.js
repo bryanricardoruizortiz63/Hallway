@@ -48,6 +48,7 @@ import {
   updateEmployee,
   updateSchool,
 } from '../backend.js';
+import { bindServiceSearch, serviceSearchCard } from './panels.js';
 import { APP_URL } from '../config.js';
 import { icon } from '../icons.js';
 import { publishedVersion, shortVersion } from '../pwa.js';
@@ -1044,13 +1045,16 @@ export async function dataView({ el, isCurrent }) {
       go(`/turns/panel/${user.serves[0].id}`, { replace: true });
       return;
     }
+    const own = ((await servicesOverview().catch(() => null)) || []).filter((x) => x.serves);
     el.innerHTML = String(html`<div class="stack">
+      ${serviceSearchCard(own)}
       <section class="card stack">
         <h2 class="card-title">${icon('chart')} Tu panel</h2>
         <div class="list flat">${servicePanelLinks(user.serves || [])}</div>
         <p class="hint">Solo ves los datos de tu servicio. Ni el panel ni el Excel incluyen las notas de los maestros, salvo lo que escriben como motivo cuando eligen «Otro».</p>
       </section>
     </div>`);
+    bindServiceSearch(el);
     return;
   }
   const services = ((await servicesOverview().catch(() => null)) || []).filter((s) => s.active);
@@ -1064,6 +1068,7 @@ export async function dataView({ el, isCurrent }) {
 
   el.innerHTML = String(html`
     <div class="stack">
+      ${serviceSearchCard(services)}
       <section class="card stack">
         <div class="quick">
           ${Object.entries(presets).map(
@@ -1106,6 +1111,7 @@ export async function dataView({ el, isCurrent }) {
       <div data-archive-slot></div>
     </div>`);
 
+  bindServiceSearch(el);
   const fromInput = $('[data-from]', el);
   const toInput = $('[data-to]', el);
   const { school } = state.me;

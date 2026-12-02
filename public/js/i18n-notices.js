@@ -202,6 +202,8 @@ export const NOTICE_PATTERNS = [
   [/^Para (.+)$/, 'For $1'],
   // ---- Turns ----
   [/^Envía a un estudiante a (.+)$/, 'Send a student to $1'],
+  [/^Tickets en seguimiento: (\d+)$/, 'Tickets in follow-up: $1'],
+  [/^Revisa si siguen así o ciérralos: (.+)\.$/, 'Check whether they stay so or close them: $1.'],
   [/^Evidencia en el ticket #(\d+)$/, 'Evidence in ticket #$1'],
   [/^(.+) añadió una foto o archivo\.$/, '$1 added a photo or file.'],
   [/^(.+) añadió (\d+) fotos o archivos\.$/, '$1 added $2 photos or files.'],

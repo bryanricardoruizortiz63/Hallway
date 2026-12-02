@@ -233,6 +233,138 @@ async function docPages(doc, s) {
     y = Math.max(y + h, ly + 14) + 12;
   };
 
+  // Records in sections (a ticket): a title bar, then each section with its «Label  value» rows and the photos.
+  const LABEL_W = 300;
+  const drawCards = async () => {
+  for (const card of doc.cards || []) {
+    if (doc.cardsHeading && card === doc.cards[0]) {
+      if (y + 120 > BOTTOM) newPage();
+      text(doc.cardsHeading, MARGIN, y + 30, 26, 700, '#0f172a');
+      y += 52;
+    }
+    const titleLines = wrapText(ctx, card.title, 26, 700, W - 260);
+    const barH = titleLines.length * 34 + 28;
+    const secs = (card.sections || [])
+      .map((sec) => ({ heading: sec.heading, rows: sec.rows.filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '') }))
+      .filter((sec) => sec.rows.length);
+    // Landscape: the sections side by side, one column each, so a ticket takes less of the page.
+    const GAPC = 28;
+    const colW = secs.length ? (W - GAPC * (secs.length - 1)) / secs.length : W;
+    const LW = Math.min(200, colW * 0.38);
+    const measured = doc.landscape && secs.length > 1
+      ? secs.map((sec) => sec.rows.map(([label, value]) => {
+        const labels = wrapText(ctx, label, 16, 600, LW - 16);
+        const values = String(value).split('\n').flatMap((part) => wrapText(ctx, part, 17, 400, colW - LW - 12));
+        return { labels, values, h: Math.max(labels.length, values.length) * 23 + 8 };
+      }))
+      : null;
+    const colsH = measured ? Math.max(...measured.map((rows) => 44 + rows.reduce((n, r) => n + r.h, 0))) : 0;
+    // Columns that don't fit even on an empty page go one under the other.
+    const columns = measured && barH + 18 + colsH <= BOTTOM - MARGIN;
+    // The first row of photos stays with its ticket when the whole of it fits on a page.
+    const per = doc.landscape ? 5 : 3;
+    const firstPhotos = card.photos?.length ? 50 + Math.round(((W - 18 * (per - 1)) / per) * 0.75) + 66 : 0;
+    const need = barH + 18 + (columns ? colsH : 160);
+    if (y + need + firstPhotos > BOTTOM && need + firstPhotos <= BOTTOM - MARGIN) newPage();
+    else if (y + need > BOTTOM) newPage();
+    ctx.fillStyle = '#1e4fd8';
+    roundRect(ctx, MARGIN, y, W, barH, 14);
+    ctx.fill();
+    titleLines.forEach((l, i) => text(l, MARGIN + 24, y + 44 + i * 34, 26, 700, '#ffffff'));
+    if (card.tag) text(card.tag, MARGIN + W - 24, y + 44, 21, 700, '#d6e0ff', 'right');
+    y += barH + 18;
+    if (columns) {
+      secs.forEach((sec, c) => {
+        const x = MARGIN + c * (colW + GAPC);
+        let cy = y;
+        text(sec.heading.toUpperCase(), x + 4, cy + 20, 17, 700, '#1e4fd8');
+        ctx.fillStyle = '#c7d4f5';
+        ctx.fillRect(x, cy + 32, colW, 2);
+        cy += 44;
+        measured[c].forEach((r, i) => {
+          if (i % 2 === 0) {
+            ctx.fillStyle = '#f5f8ff';
+            ctx.fillRect(x, cy, colW, r.h);
+          }
+          r.labels.forEach((l, k) => text(l, x + 8, cy + 22 + k * 23, 16, 600, '#475569'));
+          r.values.forEach((l, k) => text(l, x + LW, cy + 22 + k * 23, 17, 400, '#0f172a'));
+          cy += r.h;
+        });
+      });
+      y += colsH + 18;
+    } else {
+      for (const sec of secs) {
+        if (y + 100 > BOTTOM) newPage();
+        text(sec.heading.toUpperCase(), MARGIN + 4, y + 22, 18, 700, '#1e4fd8');
+        ctx.fillStyle = '#c7d4f5';
+        ctx.fillRect(MARGIN, y + 34, W, 2);
+        y += 46;
+        sec.rows.forEach(([label, value], i) => {
+          const labels = wrapText(ctx, label, 19, 600, LABEL_W - 24);
+          const values = String(value).split('\n').flatMap((part) => wrapText(ctx, part, 20, 400, W - LABEL_W - 24));
+          const h = Math.max(labels.length, values.length) * 29 + 14;
+          if (y + h > BOTTOM) newPage();
+          if (i % 2 === 0) {
+            ctx.fillStyle = '#f5f8ff';
+            ctx.fillRect(MARGIN, y, W, h);
+          }
+          labels.forEach((l, k) => text(l, MARGIN + 12, y + 28 + k * 29, 19, 600, '#475569'));
+          values.forEach((l, k) => text(l, MARGIN + LABEL_W, y + 28 + k * 29, 20, 400, '#0f172a'));
+          y += h;
+        });
+        y += 18;
+      }
+    }
+    const photos = (await Promise.all((card.photos || []).map(async (p) => ({ ...p, img: await loadImage(p.url) })))).filter((p) => p.img);
+    const files = card.files || [];
+    if (photos.length || files.length || card.evidenceNote) {
+      if (y + 100 > BOTTOM) newPage();
+      text(t('Evidencia').toUpperCase(), MARGIN + 4, y + 22, 18, 700, '#1e4fd8');
+      ctx.fillStyle = '#c7d4f5';
+      ctx.fillRect(MARGIN, y + 34, W, 2);
+      y += 50;
+      const GAP = 18;
+      const PER = doc.landscape ? 5 : 3;
+      const cw = (W - GAP * (PER - 1)) / PER;
+      const ch = Math.round(cw * 0.75);
+      for (let i = 0; i < photos.length; i += PER) {
+        if (y + ch + 40 > BOTTOM) newPage();
+        photos.slice(i, i + PER).forEach((p, k) => {
+          const x = MARGIN + k * (cw + GAP);
+          // The photo fills its frame, cut at the edges like on the phone.
+          const scale = Math.max(cw / p.img.width, ch / p.img.height);
+          const sw = cw / scale;
+          const sh = ch / scale;
+          ctx.save();
+          roundRect(ctx, x, y, cw, ch, 12);
+          ctx.clip();
+          ctx.drawImage(p.img, (p.img.width - sw) / 2, (p.img.height - sh) / 2, sw, sh, x, y, cw, ch);
+          ctx.restore();
+          if (p.caption) wrapText(ctx, p.caption, 16, 400, cw).slice(0, 2).forEach((l, n) => text(l, x, y + ch + 22 + n * 20, 16, 400, '#475569'));
+        });
+        y += ch + 66;
+      }
+      for (const f of files) {
+        for (const l of wrapText(ctx, `📎 ${f}`, 19, 400, W - 24)) {
+          if (y + 30 > BOTTOM) newPage();
+          text(l, MARGIN + 12, y + 22, 19, 400, '#334155');
+          y += 29;
+        }
+      }
+      if (card.evidenceNote) {
+        for (const l of wrapText(ctx, card.evidenceNote, 17, 400, W - 24)) {
+          if (y + 28 > BOTTOM) newPage();
+          text(l, MARGIN + 12, y + 20, 17, 400, '#64748b');
+          y += 26;
+        }
+      }
+      y += 10;
+    }
+    y += 30;
+  }
+  };
+  if (doc.cardsFirst) await drawCards();
+
   // Tables (exports): a blue header row repeated on every page, rows with a soft stripe. A sheet with too many
   // columns to read as a table: one box per row, «Column: value».
   for (const table of doc.tables || []) {
@@ -324,6 +456,8 @@ async function docPages(doc, s) {
     });
     y += 30;
   }
+
+  if (!doc.cardsFirst) await drawCards();
 
   // The items, each in its box.
   for (const b of doc.blocks || []) drawBlock(b);
@@ -653,6 +787,8 @@ function loadImage(src) {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
+    // Photos from the storage (a ticket's evidence) are drawn on the page: they come with CORS.
+    if (/^https?:/.test(src) && !src.startsWith(window.location.origin)) img.crossOrigin = 'anonymous';
     img.src = src;
   });
 }
