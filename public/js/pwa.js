@@ -196,21 +196,45 @@ export async function enablePush() {
         : 'Este navegador no admite notificaciones.',
     );
   }
-  const permission = await Notification.requestPermission();
+  // Each step with a limit: some phones never answer (a permission question they don't show, a notification
+  // service that doesn't respond), and the button would stay loading forever.
+  const permission = Notification.permission === 'granted'
+    ? 'granted'
+    : await withTimeout(Notification.requestPermission(), 45000,
+      'El teléfono no mostró la pregunta del permiso. Ve a la configuración del navegador › Notificaciones, permite este sitio (o la app Hallway) y vuelve a tocar «Activar notificaciones».', 'push-permission');
   if (permission !== 'granted') {
     throw new Error('Permiso denegado. Actívalo en la configuración del navegador para este sitio.');
   }
   const reg = await registration();
   if (!reg) throw new Error('No se pudo activar el servicio de notificaciones. Recarga la app e inténtalo de nuevo.');
-  let sub = await reg.pushManager.getSubscription();
+  let sub = await withTimeout(reg.pushManager.getSubscription(), 10000, PUSH_SERVICE_SLOW, 'push-subscription');
   if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-    });
+    const subscribe = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
+    try {
+      sub = await withTimeout(subscribe(), 20000, PUSH_SERVICE_SLOW, 'push-subscribe');
+    } catch (err) {
+      // A subscription left with another key: removed, and once more.
+      if (err?.name !== 'InvalidStateError') throw err;
+      await (await reg.pushManager.getSubscription())?.unsubscribe();
+      sub = await withTimeout(subscribe(), 20000, PUSH_SERVICE_SLOW, 'push-subscribe');
+    }
   }
   await savePushSubscription(sub, savedIds());
   return sub;
+}
+
+const PUSH_SERVICE_SLOW =
+  'El servicio de notificaciones del teléfono no respondió. Revisa que tengas internet, que el navegador esté actualizado y que el ahorro de batería no lo limite; luego vuelve a tocar «Activar notificaciones».';
+
+/** The promise, or an error with that message when it takes longer than ms (kind: where it got stuck, for the error log). */
+function withTimeout(promise, ms, message, kind) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(message), { name: kind })), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 export async function disablePush() {
