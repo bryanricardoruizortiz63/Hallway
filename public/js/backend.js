@@ -994,6 +994,9 @@ export const editTicket = (id, v) =>
     p_minutes: v.minutes ?? null,
     p_why: v.why || null,
   });
+/** «Editar turnos»: corrects the student of a turn (their name and their grade and group). */
+export const editTurnStudent = (id, name, group, why) =>
+  rpc('edit_turn_student', { p_id: id, p_name: name, p_group: group, p_why: why || null });
 /** Cancels a ticket, also one already done, with why. */
 export const cancelTicket = (id, why) => rpc('cancel_ticket', { p_id: id, p_why: why });
 /** My notice of the tickets that need follow-up (null if I don't attend Soporte IT). */

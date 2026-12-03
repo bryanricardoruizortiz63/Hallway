@@ -86,6 +86,7 @@ export const PERMISSIONS = [
   { key: 'absence_search', label: 'Buscar ausencias', hint: 'Busca las ausencias del personal por nombre, fechas y grado o grupo, con el tipo y la causa; elige las que quiera y las guarda como PDF o como foto para enviarlas (por ejemplo, a Recursos Humanos).' },
   { key: 'own_absence_search', label: 'Buscar mis ausencias', hint: 'Busca sus propias ausencias por fechas y las guarda como PDF o como foto.' },
   { key: 'turn_details', label: 'Ver el detalle de los turnos', hint: 'El motivo y el resultado de todos los turnos con los estudiantes: en el historial, en Buscar turnos y en En vivo. Sin este permiso solo los ve quien atiende el turno y quien lo pidió.' },
+  { key: 'turn_edit', label: 'Editar turnos', hint: 'Corrige el estudiante de un turno de Enfermería, Trabajo Social y los demás servicios: su nombre y su grado y grupo, cuando se escribió mal. Lo que decía antes queda en el historial del turno, con quién lo cambió y por qué.' },
   { key: 'turn_search', label: 'Buscar turnos', hint: 'Busca los turnos de hoy y de días anteriores por estudiante, quién lo pidió, servicio y grupo, y los abre.' },
   { key: 'summary', label: 'Resumen del día', hint: 'Al terminar las clases le llega un aviso con el resumen del día: quién faltó y si se cubrió, los turnos, las alertas, el mantenimiento y quién falta mañana. Incluye ver las ausencias de todos.' },
 ];

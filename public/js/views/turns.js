@@ -34,8 +34,9 @@ import {
   addTicketFiles,
   editTicket,
   cancelTicket,
+  editTurnStudent,
 } from '../backend.js';
-import { $, busy, can, dialog, moduleOn, schoolIcon, serviceOn, fmtDate, fmtDateTime, fmtTime, getSchoolRoles, html, timeAgo, toast, todayStr } from '../lib.js';
+import { $, busy, can, dialog, moduleOn, schoolCalendar, schoolIcon, serviceOn, fmtDate, fmtDateTime, fmtTime, getSchoolRoles, html, timeAgo, toast, todayStr } from '../lib.js';
 import { icon } from '../icons.js';
 import { go, state } from '../store.js';
 import { empty } from './common.js';
@@ -1593,6 +1594,38 @@ async function editTicketDialog(t, service, outcome = null) {
   return v === true;
 }
 
+/** «Editar turno»: the student's name and grade and group, when they were written wrong (permission «Editar turnos»). */
+async function editStudentDialog(t) {
+  const groups = schoolCalendar(state.me.school).groups || [];
+  const has = groups.includes(t.group_name);
+  const v = await dialog({
+    title: 'Editar turno',
+    message: 'Corrige el nombre o el grado y grupo del estudiante. Lo que decía antes queda en el historial del turno, con quién lo cambió.',
+    body: html`
+      <label class="field"><span>Nombre del estudiante</span>
+        <input name="name" maxlength="100" required value="${t.student_name}" autocomplete="off"></label>
+      <label class="field"><span>Grado y grupo</span>
+        ${groups.length
+          ? html`<select name="group">${has ? '' : html`<option value="${t.group_name}" selected>${t.group_name}</option>`}
+              ${groups.map((g) => html`<option value="${g}" ${g === t.group_name ? 'selected' : ''}>${g}</option>`)}</select>`
+          : html`<input name="group" maxlength="20" required value="${t.group_name}" autocomplete="off">`}</label>
+      <label class="field"><span>¿Por qué lo cambias? <em class="optional">opcional</em></span>
+        <input name="why" maxlength="200" placeholder="Ej. Se escribió mal el apellido" autocomplete="off"></label>`,
+    confirmText: 'Guardar cambios',
+    cancelText: 'Volver',
+    onSubmit: async (f) => {
+      const name = f.name.replace(/\s+/g, ' ').trim();
+      if (name.length < 2) throw new Error('Escribe el nombre del estudiante.');
+      if (name === t.student_name && f.group === t.group_name) return 'same';
+      await editTurnStudent(t.id, name, f.group, f.why?.trim());
+      return true;
+    },
+  });
+  if (v === 'same') toast('No cambiaste nada.');
+  else if (v) toast('Turno actualizado', 'ok');
+  return v === true;
+}
+
 const isImage = (f) => /^image\//.test(f.mime || '');
 const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -1779,6 +1812,9 @@ export async function turnDetailView(ctx) {
           ${steps(t)}
         </section>
         ${actions.map((a) => actionButton(a))}
+        ${!isSupport(t) && can(me, 'turn_edit')
+          ? html`<button type="button" class="btn btn-secondary btn-block" data-edit-student>${icon('edit', 18)} Editar turno</button>`
+          : ''}
         ${canRestore(t, service, me) ? html`<button type="button" class="btn btn-secondary btn-block" data-restore>${icon('refresh', 18)} Reponer el turno</button>` : ''}
         ${isSupport(t) ? evidenceSection(t, files, service.serves || t.created_by === me.id || t.teacher_id === me.id) : ''}
         ${formSection(t, service, form)}
@@ -1844,6 +1880,9 @@ export async function turnDetailView(ctx) {
       await restoreTurn(t.id, v.reason?.trim());
       toast('Turno repuesto: volvió a la fila', 'ok');
       await load();
+    }));
+    $('[data-edit-student]', el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      if (await editStudentDialog(t)) await load();
     }));
     for (const btn of el.querySelectorAll('[data-edit-ticket]')) {
       btn.addEventListener('click', () => busy(btn, async () => {
