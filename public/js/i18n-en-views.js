@@ -1209,6 +1209,8 @@ export const VIEWS = {
   'En iPhone primero añade la app a tu pantalla de inicio y ábrela desde allí.': 'On iPhone, first add the app to your home screen and open it from there.',
   'Este navegador no admite notificaciones.': 'This browser doesn’t support notifications.',
   'Permiso denegado. Actívalo en la configuración del navegador para este sitio.': 'Permission denied. Turn it on in the browser settings for this site.',
+  'El teléfono no mostró la pregunta del permiso. Ve a la configuración del navegador › Notificaciones, permite este sitio (o la app Hallway) y vuelve a tocar «Activar notificaciones».': 'The phone didn’t show the permission question. Go to the browser settings › Notifications, allow this site (or the Hallway app) and tap “Turn on notifications” again.',
+  'El servicio de notificaciones del teléfono no respondió. Revisa que tengas internet, que el navegador esté actualizado y que el ahorro de batería no lo limite; luego vuelve a tocar «Activar notificaciones».': 'The phone’s notification service didn’t answer. Check that you have internet, that the browser is up to date and that battery saver isn’t limiting it; then tap “Turn on notifications” again.',
   'No se pudo activar el servicio de notificaciones. Recarga la app e inténtalo de nuevo.': 'Couldn’t turn on notifications. Reload the app and try again.',
   // ---- Found on screen in English (texts built from several parts) ----
   'Personal, mensajes, reportes, ajustes de la escuela, mantenimiento, calendario escolar, avisos y tu perfil.':

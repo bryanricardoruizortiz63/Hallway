@@ -304,7 +304,9 @@ export const setErrorReporter = (fn) => {
  * the hints a form gives («Escribe el nombre»), a lost connection or a session that ended.
  */
 export const isReportable = (err) =>
-  (err?.status >= 400 && err.status !== 401) || ['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError'].includes(err?.name);
+  (err?.status >= 400 && err.status !== 401) || ['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError'].includes(err?.name)
+  // A phone that didn't answer while turning on notifications (pwa.js): to know which phones and at which step.
+  || /^push-/.test(err?.name || '');
 export const reportError = (err, extra = {}) => {
   if (errorReporter && isReportable(err)) errorReporter(err, extra);
 };
