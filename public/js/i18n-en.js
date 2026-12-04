@@ -417,6 +417,8 @@ export const EN_PATTERNS = [
   [/^Marcó que llegó a (.+)$/, (s) => `Marked that they arrived at ${s}`],
   [/^Llegó a (.+)$/, (s) => `Arrived at ${s}`],
   [/^Cerró el turno: (.+)$/, (how) => `Closed the turn: ${how}`],
+  [/^Cambió el estudiante: (.+) → (.+?)(?:\. Por qué: (.+))?$/, (a, b, why) => `Changed the student: ${a} → ${b}${why ? `. Why: ${why}` : ''}`],
+  [/^Editó un turno de (.+)$/, 'Edited a $1 turn'],
   [/^Cambió el salón: (.*) → (.*)$/, (a, b) => `Changed the room: ${a} → ${b}`],
   [/^Cambió la gravedad: (.+) → (.+)$/, (a, b) => `Changed the severity: ${a} → ${b}`],
   [/^Hoy no hay clases: (.+) no recibe turnos\.$/, (service) => `There are no classes today: ${service} isn’t taking turns.`],
