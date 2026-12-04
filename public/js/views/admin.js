@@ -239,6 +239,8 @@ export async function employeeFormView({ el, params, setTitle }) {
   // Only the Admin gives or takes permissions to one person, also to an Admin (themselves included): from an Admin
   // they can only be taken, never «Personal», which they need to come back here and give them back.
   const personalPerms = !isNew && isAdmin(me);
+  // The school's admin account: its role (Admin) isn't one of the list, it stays as it is.
+  const mainIsAdmin = !isNew && employee.role === 'admin';
   const schoolGroups = schoolCalendar(state.me.school).groups;
   setTitle(isNew ? 'Nuevo empleado' : employee.full_name);
 
@@ -302,7 +304,8 @@ export async function employeeFormView({ el, params, setTitle }) {
         </summary>
         <div class="role-perms-body stack">
         <label class="field"><span>Rol</span>
-          <select name="role" ${self ? 'disabled' : ''} data-role>
+          <select name="role" ${self || mainIsAdmin ? 'disabled' : ''} data-role>
+            ${mainIsAdmin ? html`<option value="admin" selected>${roleLabel('admin')}</option>` : ''}
             ${roles.map(
               (r) => html`<option value="${r.key}" ${employee.role === r.key ? 'selected' : ''} ${canGive(r) ? '' : 'disabled'}>${r.name}</option>`,
             )}
@@ -312,7 +315,7 @@ export async function employeeFormView({ el, params, setTitle }) {
         ${personalPerms ? '' : html`<p class="hint role-summary" data-role-summary></p>`}
         <div class="field"><span>Otros roles <em class="optional">opcional</em></span>
           <div class="chips extra-roles" data-extra-roles>
-            ${isAdmin(me) || employee.extra_roles?.includes('admin')
+            ${!mainIsAdmin && (isAdmin(me) || employee.extra_roles?.includes('admin'))
               ? html`<label class="chip"><input type="checkbox" value="admin" ${employee.extra_roles?.includes('admin') ? 'checked' : ''}
                   ${self || !isAdmin(me) ? 'disabled' : ''}><span>${roleLabel('admin')}</span></label>`
               : ''}
@@ -393,7 +396,7 @@ export async function employeeFormView({ el, params, setTitle }) {
   const summarize = () => {
     const main = roles.find((r) => r.key === roleSelect.value);
     const extra = [...el.querySelectorAll('[data-extra-roles] input:checked')].map((c) => (c.value === 'admin' ? roleLabel('admin') : roles.find((r) => r.key === c.value)?.name)).filter(Boolean);
-    const parts = [[main?.name, ...extra].filter(Boolean).join(' + ') || 'Sin rol'];
+    const parts = [[roleSelect.value === 'admin' ? roleLabel('admin') : main?.name, ...extra].filter(Boolean).join(' + ') || 'Sin rol'];
     if (perms) parts.push(...perms.summary());
     $('[data-rp-summary]', el).textContent = parts.join(' · ');
   };
@@ -417,6 +420,7 @@ export async function employeeFormView({ el, params, setTitle }) {
         await showCredentials(res.employee, res.temp_password, 'Empleado creado ✅', school);
         go('/employees', { replace: true });
       } else {
+        if (mainIsAdmin) delete v.role;
         if (self) {
           delete v.role;
           delete v.active;

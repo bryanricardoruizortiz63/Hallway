@@ -34,7 +34,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PERMISSIONS = [
   'absences', 'register', 'staff', 'settings', 'services', 'messages', 'reports',
   'live', 'calendar', 'rooms', 'security', 'visitors', 'maintenance', 'summary', 'history',
-  'absence_search', 'turn_search', 'own_absence_search', 'turn_details',
+  'absence_search', 'turn_search', 'own_absence_search', 'turn_details', 'turn_edit',
 ];
 /** Duties rather than powers over other people's data: whoever manages the staff can give them. */
 const DUTIES = ['maintenance'];
@@ -81,8 +81,9 @@ async function currentUser(req: Request): Promise<Me> {
   // private.perms_of); the admin account and whoever also has Admin, everything.
   const grants = (me.perm_grants || []) as string[];
   const denials = (me.perm_denials || []) as string[];
+  // As private.can: an Admin can do everything except what was taken from them in their file.
   const permissions = me.role === 'admin' || extra.includes('admin')
-    ? PERMISSIONS
+    ? PERMISSIONS.filter((p) => !denials.includes(p))
     : PERMISSIONS.filter((p) => !denials.includes(p)
       && (grants.includes(p) || [me.role, ...extra].some((k) => roles.get(k)?.permissions.includes(p))));
   return {
@@ -993,7 +994,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   maintenance: 'Mantenimiento', messages: 'Enviar mensajes', live: 'En vivo', reports: 'Datos y reportes',
   settings: 'Configurar la escuela', services: 'Configurar Turnos', history: 'Historial del personal',
   absence_search: 'Buscar ausencias', own_absence_search: 'Buscar mis ausencias', turn_search: 'Buscar turnos', summary: 'Resumen del día',
-  turn_details: 'Ver el detalle de los turnos',
+  turn_details: 'Ver el detalle de los turnos', turn_edit: 'Editar turnos',
 };
 const permLabel = (k: string) => PERMISSION_LABELS[k] || k;
 
