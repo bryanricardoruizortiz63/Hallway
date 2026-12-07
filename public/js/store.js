@@ -3,6 +3,7 @@ import { signOut, unreadByTab, unreadCount } from './backend.js';
 import { isStaff, reportsOwn } from './lib.js';
 import { navItems } from './nav.js';
 import { unlinkPush } from './pwa.js';
+import { clearDrafts } from './drafts.js';
 
 export const state = {
   me: null, // { user, school }
@@ -78,6 +79,7 @@ export async function refreshUnread() {
 
 export async function logout() {
   const id = state.me?.user.id;
+  if (id) clearDrafts(id);
   await unlinkPush();
   // Clear state first so the SIGNED_OUT event isn't treated as an expired session.
   state.me = null;

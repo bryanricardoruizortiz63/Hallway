@@ -8,6 +8,7 @@ import { blinkTitle, showAlarm, unlockAudio } from './alarm.js';
 import { adoptSchoolFromUrl, changePasswordView, loginView, rememberSchool } from './views/auth.js';
 import { appIcon, applyBranding, restoreBranding } from './branding.js';
 import { initLanguage } from './i18n.js';
+import { confirmLeave, hasUnsent, watchDrafts } from './drafts.js';
 import { absenceView, coverView, editAbsenceView, homeView, reportView } from './views/absences.js';
 import { absencesListView, dashboardView } from './views/staff.js';
 import { dataView, employeeFormView, employeesView, mfaAdminView, settingsView } from './views/admin.js';
@@ -306,7 +307,24 @@ function countUp(root) {
   }
 }
 
-async function router() {
+/** Set once the person chose what to do with a draft: the next screen opens without asking again. */
+let leaveChosen = false;
+
+async function router(e) {
+  // Leaving a screen with text not sent (a link, a tab, the phone's back button): first, what to do with it.
+  if (e?.type === 'hashchange' && state.me && !leaveChosen && hasUnsent()) {
+    const to = location.hash;
+    const from = new URL(e.oldURL).hash || '#/';
+    if (to !== from && !to.startsWith('#/login')) {
+      history.replaceState(null, '', from);
+      if (await confirmLeave()) {
+        leaveChosen = true;
+        location.hash = to;
+      }
+      return;
+    }
+  }
+  leaveChosen = false;
   const [rawPath, queryString = ''] = location.hash.replace(/^#/, '').split('?');
   const path = rawPath || '/';
   const query = new URLSearchParams(queryString);
@@ -379,6 +397,8 @@ async function router() {
 
   try {
     await route.view(ctx);
+    // What's typed on this screen is kept as a draft until it's sent (drafts.js).
+    if (seq === navSeq) watchDrafts(el, path, route.bare ? null : user?.id);
     if (seq === navSeq && el.classList.contains('enter')) countUp(el);
     if (seq === navSeq) leaveBoot();
   } catch (err) {

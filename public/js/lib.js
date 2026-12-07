@@ -319,9 +319,14 @@ export async function busy(button, fn) {
     button.disabled = true;
     button.classList.add('is-busy');
   }
+  // Its form is being sent (its send button, not another one in it): its draft goes, and comes back if it fails
+  // (drafts.js).
+  const form = button?.type === 'submit' ? button.form : null;
+  form?.dispatchEvent(new CustomEvent('lah:sending', { bubbles: true }));
   try {
     return await fn();
   } catch (err) {
+    if (form?.isConnected) form.dispatchEvent(new CustomEvent('lah:unsent', { bubbles: true }));
     toast(err.message || 'Ocurrió un error.', 'error');
     reportError(err, { where: button?.textContent?.trim().slice(0, 60) || null });
   } finally {

@@ -2,7 +2,7 @@
 // Paths are relative to this file so the app works under a sub-path (e.g. GitHub Pages).
 // VERSION is a fingerprint of every file in SHELL, written by `npm run sw-version` (CI checks it is up to date): any
 // change to the app changes this file, so phones download the new version.
-const VERSION = 'lah-68e602928a82';
+const VERSION = 'lah-a1536b697f6f';
 const SHELL = [
   'index.html',
   'manifest.webmanifest',
@@ -15,6 +15,7 @@ const SHELL = [
   'js/backend.js',
   'js/config.js',
   'js/lib.js',
+  'js/drafts.js',
   'js/icons.js',
   'js/pwa.js',
   'js/store.js',
