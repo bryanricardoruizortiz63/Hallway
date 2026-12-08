@@ -173,6 +173,41 @@ export function countdown(dueAt) {
   return `Quedan ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 }
 
+/** The minutes this turn has to get there: its own, or what the running timer shows. */
+function turnMinutes(t) {
+  if (t.arrive_minutes) return t.arrive_minutes;
+  const from = t.status === 'returning' ? t.returning_at : t.sent_at;
+  return t.due_at && from ? Math.round((new Date(t.due_at) - new Date(from)) / 60000) : null;
+}
+
+/** Where the trip goes: back to class, the office (Soporte IT), Enfermería or another service. */
+const tripGoal = (t) => (t.status === 'returning' ? '🏫' : isSupport(t) ? '💻' : /enfermer/i.test(t.service_name || '') ? '🏥' : '🚪');
+
+/**
+ * On the way somewhere with a time (to the service, or back to class): a bar that fills up, with a student walking
+ * along it toward where they're going. tickCountdowns moves it every second.
+ */
+export function tripBar(t, size = '') {
+  const from = t.status === 'returning' ? t.returning_at : t.sent_at;
+  if (!TIMED.includes(t.status) || !t.due_at || !from) return '';
+  return html`<div class="trip ${size}" data-trip data-from="${from}" data-to="${t.due_at}" role="img"
+      aria-label="${t.status === 'returning' ? 'Camino al salón' : `Camino a ${t.service_name}`}">
+    <span class="trip-track"><span class="trip-fill"></span></span>
+    <span class="trip-walker" aria-hidden="true"><span class="trip-person">🚶</span></span>
+    <span class="trip-goal" aria-hidden="true">${tripGoal(t)}</span>
+  </div>`;
+}
+
+/** Places a trip bar: how much of the time has gone by. */
+function paintTrip(el) {
+  const from = new Date(el.dataset.from).getTime();
+  const to = new Date(el.dataset.to).getTime();
+  const p = to > from ? Math.min(1, Math.max(0, (Date.now() - from) / (to - from))) : 1;
+  el.style.setProperty('--p', p.toFixed(4));
+  el.classList.toggle('is-late', Date.now() > to);
+  el.classList.toggle('is-near', p >= 0.75 && Date.now() <= to);
+}
+
 /** "Esperando 12 min", "Esperando 1 h 5 min" (since it was asked). */
 function waitingText(t) {
   const m = Math.max(0, Math.round((Date.now() - new Date(t.created_at)) / 60000));
@@ -181,12 +216,15 @@ function waitingText(t) {
 
 /** The countdowns on screen tick every second. */
 export function tickCountdowns(ctx) {
-  const timer = setInterval(() => {
+  const tick = () => {
     for (const el of ctx.el.querySelectorAll('[data-due]')) {
       el.textContent = countdown(el.dataset.due);
       el.classList.toggle('is-late', new Date(el.dataset.due) < Date.now());
     }
-  }, 1000);
+    for (const el of ctx.el.querySelectorAll('[data-trip]')) paintTrip(el);
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
   ctx.onLeave(() => clearInterval(timer));
 }
 
@@ -282,6 +320,7 @@ const STEP_DONE = {
   finish: 'Turno terminado.',
   cancel: 'Turno cancelado.',
   take: 'Ahora los avisos de este turno te llegan a ti.',
+  time: 'Listo: el tiempo para llegar cambió.',
 };
 
 const FINISH_ASK = {
@@ -298,6 +337,7 @@ const SUPPORT_DONE = {
   go: 'Le avisamos que vas en camino.',
   call: 'Le avisamos que venga a la oficina.',
   arrived: 'Llegada a la oficina anotada.',
+  sent: 'Listo. Le avisamos que va en camino; corre el tiempo para llegar.',
   finish: 'Ticket cerrado.',
   cancel: 'Ticket cancelado.',
 };
@@ -399,6 +439,35 @@ async function doStep(t, step, value) {
     await advanceTurn(t.id, 'call', v.visitor || 'teacher');
     if (v.note?.trim()) await sendTurnMessage(t.id, v.note.trim(), 'call').catch(() => toast('El ticket se guardó, pero la nota no se pudo enviar. Escríbela en el chat.', 'error'));
     toast(SUPPORT_DONE.call, 'ok');
+    return true;
+  }
+  if (step === 'time') {
+    const now = turnMinutes(t);
+    const v = await dialog({
+      title: 'Tiempo para llegar',
+      message: `${who(t)}. ${t.status === 'returning' ? 'Para regresar al salón.' : `Para llegar a ${isSupport(t) ? 'la oficina' : t.service_name}.`}`
+        + (TIMED.includes(t.status) ? ' Cuenta desde que salió.' : ' Cuenta desde que salga.'),
+      body: html`<label class="field"><span>Minutos</span>
+          <input name="minutes" type="number" inputmode="numeric" min="1" max="60" required value="${now || ''}" placeholder="Ej. 5"></label>
+        <div class="chips" data-quick>${[3, 5, 10, 15].map((m) => html`<button type="button" class="chip" data-min="${m}">${m} min</button>`)}</div>
+        <p class="hint">${isSupport(t) ? 'Solo para este ticket. Queda en su historial y a quien lo pidió le llega el aviso.'
+          : 'Solo para este turno. Queda en su historial y al maestro le llega el aviso.'}</p>`,
+      confirmText: 'Guardar',
+      cancelText: 'Volver',
+      onOpen: (dlg) => {
+        for (const b of dlg.querySelectorAll('[data-min]')) {
+          b.addEventListener('click', () => { dlg.querySelector('[name=minutes]').value = b.dataset.min; });
+        }
+      },
+      onSubmit: async (f) => {
+        const m = Number(f.minutes);
+        if (!Number.isInteger(m) || m < 1 || m > 60) throw new Error('Escribe los minutos para llegar (de 1 a 60).');
+        await advanceTurn(t.id, 'time', String(m));
+        return true;
+      },
+    });
+    if (!v) return false;
+    toast(STEP_DONE.time, 'ok');
     return true;
   }
   if (step === 'received') {
@@ -520,10 +589,14 @@ function turnActions(t, service, me) {
       add('go', 'Voy al salón', 'primary');
       add('call', 'Que venga a la oficina', 'primary');
     }
-    if (['waiting', 'called'].includes(t.status)) add('arrived', 'Llegó a la oficina', t.status === 'called' ? 'primary' : 'secondary');
+    if (['waiting', 'called', 'sent'].includes(t.status)) add('arrived', 'Llegó a la oficina', ['called', 'sent'].includes(t.status) ? 'primary' : 'secondary');
     if (['on_the_way', 'arrived'].includes(t.status)) add('finish', 'Resuelto', 'primary', 'attended');
-    if (['waiting', 'called'].includes(t.status)) add('finish', 'Ya lo resolví', 'secondary', 'attended');
+    if (['waiting', 'called', 'sent'].includes(t.status)) add('finish', 'Ya lo resolví', 'secondary', 'attended');
     add('finish', 'Necesita seguimiento', 'secondary', 'referred');
+  }
+  // «Que venga a la oficina» (Soporte IT): whoever asked sends a student, or goes; the time starts then.
+  if (teacher && isSupport(t) && !service.serves && t.status === 'called' && t.visitor) {
+    add('sent', t.visitor === 'student' ? 'Ya lo envié' : 'Voy en camino', 'primary');
   }
   if (teacher && !isSupport(t)) {
     if (t.status === 'called') add('sent', 'Ya salió', 'primary');
@@ -534,14 +607,18 @@ function turnActions(t, service, me) {
     if (['waiting', 'called', 'on_the_way', 'returning'].includes(t.status) && t.teacher_id !== me.id && !service.serves) add('take', 'Está conmigo');
   }
   if (service.serves && t.status === 'returning') add('back', 'Llegó al salón');
+  // «Cambiar el tiempo»: more or less time to get there (to the service, or back to class), for this turn.
+  if (service.serves && (['called', 'sent', 'returning'].includes(t.status) || (t.status === 'waiting' && t.service_mode !== 'room'))) {
+    add('time', 'Cambiar el tiempo para llegar');
+  }
   const mine = t.created_by === me.id || t.teacher_id === me.id;
   if (service.serves || (mine && ['waiting', 'called'].includes(t.status))) add('cancel', isSupport(t) ? 'Cancelar ticket' : 'Cancelar turno', 'ghost-danger');
   return out;
 }
 
-const ICONS = { received: 'check', call: 'bell', go: 'send', sent: 'send', arrived: 'check', return: 'back', back: 'check', missing: 'alert', finish: 'check', take: 'user' };
+const ICONS = { received: 'check', call: 'bell', go: 'send', sent: 'send', arrived: 'check', return: 'back', back: 'check', missing: 'alert', finish: 'check', take: 'user', time: 'clock' };
 // In the lists the button sits next to the student, so it says less.
-const SHORT = { go: 'Voy', return: 'Regresa', back: 'Llegó', arrived: 'Llegó' };
+const SHORT = { go: 'Voy', return: 'Regresa', back: 'Llegó', arrived: 'Llegó', time: 'Tiempo' };
 
 function actionButton(a, size = 'block') {
   const cls = {
@@ -594,6 +671,7 @@ function queueItem(t, me, service) {
           ${t.status === 'called' && t.called_at ? html`<span class="tag">${icon('clock', 14)} ${timeAgo(t.called_at)}</span>` : ''}
           ${TIMED.includes(t.status) && t.due_at ? html`<span class="tag" data-due="${t.due_at}">${countdown(t.due_at)}</span>` : ''}
         </span>
+        ${tripBar(t, 'is-small')}
       </span>
     </a>
     ${next ? actionButton(next, 'sm') : ''}
@@ -616,6 +694,7 @@ function studentTurnItem(t, me) {
         <span class="item-tags"><span class="tag ${s.cls}">${s.label}</span>
           ${t.status === 'called' && t.called_at ? html`<span class="tag">${icon('clock', 14)} ${timeAgo(t.called_at)}</span>` : ''}
           ${TIMED.includes(t.status) && t.due_at ? html`<span class="tag" data-due="${t.due_at}">${countdown(t.due_at)}</span>` : ''}</span>
+        ${tripBar(t, 'is-small')}
       </span>
     </a>
     ${next ? actionButton(next, 'sm') : ''}
@@ -1054,7 +1133,9 @@ function steps(t) {
               ...(t.received_at ? [['Recibido', t.received_by_name, t.received_at]] : []),
               ...(t.called_at || t.arrived_at
                 ? [[t.visitor === 'student' ? 'Que envíe a un estudiante a la oficina' : 'Que venga a la oficina', t.called_at ? t.handled_by_name : null, t.called_at],
-                    ['Llegó a la oficina', null, t.arrived_at]].filter(([, , at], i) => at || i === 1)
+                    // «Ya lo envié» / «Voy en camino»: the time to get there started.
+                    [t.visitor === 'student' ? 'Salió el estudiante hacia la oficina' : 'Va en camino a la oficina', t.sent_at ? t.created_by_name : null, t.sent_at],
+                    ['Llegó a la oficina', null, t.arrived_at]].filter(([, , at], i) => at || i === 2 || (i === 1 && t.called_at && !t.arrived_at))
                 : [[`${t.service_name} va al salón`, t.on_the_way_at ? t.handled_by_name : null, t.on_the_way_at]]),
             ]
           : [
@@ -1070,6 +1151,11 @@ function steps(t) {
 
 function teacherHint(t) {
   if (isSupport(t)) {
+    if (t.status === 'called' && t.visitor) {
+      return t.visitor === 'student'
+        ? `${t.service_name} te pidió que envíes a un estudiante a la oficina. Cuando salga, toca «Ya lo envié»: empieza el tiempo para llegar.`
+        : `${t.service_name} te espera en la oficina. Cuando salgas, toca «Voy en camino»: empieza el tiempo para llegar.`;
+    }
     return t.status === 'waiting' ? `Te avisamos cuando alguien de ${t.service_name} vaya en camino. Puedes cancelarlo mientras nadie va.` : '';
   }
   if (t.status === 'waiting') return 'Te avisamos cuando lo llamen. Si cambia de salón, a los otros maestros de su grupo también les llega el aviso.';
@@ -1790,7 +1876,10 @@ export async function turnDetailView(ctx) {
             ? html`<h2>${supportTitle(t)}${t.room ? html` <span class="muted">· ${t.room}</span>` : ''}</h2>`
             : html`<h2>${t.student_name} <span class="muted">· ${t.group_name}</span></h2>`}
           ${timed ? html`<p class="turn-timer ${late ? 'is-late' : ''}" data-due="${t.due_at}">${countdown(t.due_at)}</p>` : ''}
-          ${late ? html`<p class="status-note danger">${icon('alert', 16)} No llegó a tiempo: se avisó a ${t.service_name}, al maestro y a Seguridad.</p>` : ''}
+          ${tripBar(t)}
+          ${late ? html`<p class="status-note danger">${icon('alert', 16)} ${isSupport(t)
+            ? `No llegó a tiempo: se avisó a ${t.service_name} y a quien lo pidió.`
+            : `No llegó a tiempo: se avisó a ${t.service_name}, al maestro y a Seguridad.`}</p>` : ''}
           <div class="facts">
             ${fact('Gravedad', `${SEVERITY[t.severity].label}${t.level > t.severity ? ` · sube a ${SEVERITY[t.level].label} por la espera` : ''}`)}
             ${isSupport(t) ? '' : fact('Motivo', t.reason)}
@@ -2020,9 +2109,9 @@ export async function serviceFormView(ctx) {
           <label class="choice"><input type="radio" name="mode" value="support" ${s.mode === 'support' ? 'checked' : ''}>
             <span><strong>Ayuda al personal</strong><small>Como Soporte IT: sin estudiante; el maestro pide ayuda para su salón, «Voy en camino» y luego «Resuelto».</small></span></label>
         </div>
-        <label class="field" data-minutes ${['visit', 'either'].includes(s.mode) ? '' : 'hidden'}><span>Minutos para llegar</span>
+        <label class="field" data-minutes ${['visit', 'either', 'support'].includes(s.mode) ? '' : 'hidden'}><span>Minutos para llegar</span>
           <input type="number" name="minutes" min="1" max="30" value="${s.arrive_minutes}" inputmode="numeric"></label>
-        <p class="hint" data-minutes ${['visit', 'either'].includes(s.mode) ? '' : 'hidden'}>El tiempo empieza cuando el maestro toca «Ya salió». Si no llega en ese tiempo, se avisa al servicio, al maestro y a Seguridad.</p>
+        <p class="hint" data-minutes ${['visit', 'either', 'support'].includes(s.mode) ? '' : 'hidden'}>El tiempo empieza cuando el maestro toca «Ya salió» (en Soporte IT, «Ya lo envié» o «Voy en camino» después de «Que venga a la oficina»). Si no llega en ese tiempo, se avisa al servicio y al maestro (y, si es un estudiante de un turno, a Seguridad). En cada turno se puede cambiar con «Cambiar el tiempo para llegar».</p>
       </section>
       <section class="card stack">
         <h2 class="card-title">${icon('clock')} ¿Cuánto duran los turnos?</h2>
@@ -2086,7 +2175,7 @@ export async function serviceFormView(ctx) {
     input.addEventListener('change', () => {
       // Soporte IT usually carries its requests to the next day.
       if (isNew) form.querySelector(`[name=life][value=${form.mode.value === 'support' ? 'open' : 'day'}]`).checked = true;
-      for (const node of el.querySelectorAll('[data-minutes]')) node.hidden = !['visit', 'either'].includes(form.mode.value);
+      for (const node of el.querySelectorAll('[data-minutes]')) node.hidden = !['visit', 'either', 'support'].includes(form.mode.value);
       $('[data-med-box]', el).hidden = form.mode.value === 'support';
     });
   }
@@ -2148,6 +2237,7 @@ export async function returningDetailView(ctx) {
           <p class="alert-kind">${icon('back', 18)} Regresando a clase ${x.asked ? html`<span class="tag tag-warn">¿Ya llegó?</span>` : ''}</p>
           <h2>${x.student_name} <span class="muted">· ${x.group_name}</span></h2>
           ${x.due_at ? html`<p class="turn-timer ${x.late ? 'is-late' : ''}" data-due="${x.due_at}">${countdown(x.due_at)}</p>` : ''}
+          ${tripBar({ ...x, status: 'returning' })}
           <div class="facts">
             ${fact('Salió', `${timeOf(x.returning_at)} · ${timeAgo(x.returning_at)}`)}
             ${fact('Debe llegar', x.due_at ? timeOf(x.due_at) : null)}

@@ -71,6 +71,7 @@ import {
   placeText,
   statusTag,
   tickCountdowns,
+  tripBar,
 } from './turns.js';
 
 // ---- Shared ----------------------------------------------------------------------------------
@@ -2050,7 +2051,10 @@ export async function liveTurnView(ctx) {
         <p data-now>${liveNow(t)}</p>
         <div class="chips"><span class="tag ${sev.cls}" data-severity>${sev.label}</span>${open && t.level > t.severity ? html`<span class="tag">Sube por la espera</span>` : ''}</div>
         ${timed ? html`<p class="turn-timer ${late ? 'is-late' : ''}" data-due="${t.due_at}">${countdown(t.due_at)}</p>` : ''}
-        ${late ? html`<p class="status-note danger">${icon('alert', 16)} No llegó a tiempo: se avisó a ${t.service_name}, al maestro y a Seguridad.</p>` : ''}
+        ${tripBar(t)}
+        ${late ? html`<p class="status-note danger">${icon('alert', 16)} ${support
+          ? `No llegó a tiempo: se avisó a ${t.service_name} y a quien lo pidió.`
+          : `No llegó a tiempo: se avisó a ${t.service_name}, al maestro y a Seguridad.`}</p>` : ''}
         ${flags.map((f) => html`<p class="status-note warn" data-flag>${icon('alert', 16)} ${f}</p>`)}
       </section>
       <div class="stats" data-times>${liveTimes(t).map(([value, label]) => tile(value, label))}</div>
