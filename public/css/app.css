@@ -6909,3 +6909,11 @@ a.btn.is-disabled {
   flex: none;
   min-height: 48px;
 }
+
+/* A draft brought back (drafts.js). */
+.draft-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; border-radius: 12px; background: var(--warn-soft); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); font-size: 14px; }
+.draft-leave { margin-top: 4px; }
+.draft-note > span { flex: 1 1 12em; }
+.draft-note .btn { margin: 0; padding: 4px 10px; min-height: 0; }
