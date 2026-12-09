@@ -13,6 +13,7 @@ import {
   isAdmin,
   isStaff,
   PERMISSIONS,
+  SEES_OTHERS,
   roleLabel,
   schoolCalendar,
   schoolYearStart,
@@ -56,7 +57,7 @@ import { go, state } from '../store.js';
 import { bindPasswordToggles, rememberSchool } from './auth.js';
 import { archiveSection } from './archive.js';
 import { avatar, empty, showEmailPreview } from './common.js';
-import { permissionSummary, roleDialog } from './roles.js';
+import { permissionSummary, reviewPermissions, roleDialog } from './roles.js';
 
 const NEW_ROLE = '__new';
 
@@ -426,6 +427,10 @@ export async function employeeFormView({ el, params, setTitle }) {
           delete v.active;
           delete v.extra_roles;
         }
+        // What this person will be able to do, and stop doing (by their roles or given apart): seen before it's saved.
+        if (perms && !(await reviewPermissions({
+          title: `¿Guardar los permisos de ${employee.full_name}?`, before: perms.before, after: perms.now(),
+        }))) return;
         await updateEmployee(employee.id, v);
         // The permissions given or taken to this person go with the same button.
         if (perms?.changed()) await setUserPermissions(employee.id, ...perms.value());
@@ -504,7 +509,7 @@ function permsList(employee) {
     <ul class="perms-list" data-perm-list="other">
       ${PERMISSIONS.map((p) => html`<li class="perm-row" data-perm="${p.key}" data-mode="${permMode(employee, p.key)}">
         <label class="perm-switch" title="${p.hint}">
-          <span class="perm-text"><strong>${p.label}</strong><small data-perm-state></small></span>
+          <span class="perm-text"><strong>${p.label}${SEES_OTHERS.includes(p.key) ? html` <span class="tag tag-warn perm-tag">Ve datos de otros</span>` : ''}</strong><small data-perm-state></small></span>
           <span class="toggle"><input type="checkbox" form="perms-own" aria-label="${p.label}"><span class="toggle-ui"></span></span>
         </label>
         <button type="button" class="perm-undo" data-perm-undo hidden>Volver a su rol</button>
@@ -576,7 +581,11 @@ function bindPermsList(el, employee, roles) {
   $('[data-role]', el).addEventListener('change', paint);
   $('[data-extra-roles]', el)?.addEventListener('change', paint);
   paint();
+  const now = () => rows.filter((row) => row.querySelector('input').checked).map((row) => row.dataset.perm);
+  const before = now();
   return {
+    before,
+    now,
     value: () => [pick('grant'), pick('deny')],
     changed: () => JSON.stringify([pick('grant').sort(), pick('deny').sort()]) !== start,
     summary: () => {

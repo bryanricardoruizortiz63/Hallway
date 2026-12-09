@@ -365,8 +365,8 @@ export const VIEWS = {
   'Ausencias de hoy, lista de todas, marcar como recibidas, cobertura y avisos de ausencias nuevas.':
     'Today’s absences, list of all, mark as received, coverage and notices of new absences.',
   'Registrar ausencias del personal': 'Record staff absences',
-  'Reportar la ausencia de otro empleado (por ejemplo, cuando llama para avisar) y modificar o cancelar la de cualquiera, aunque ya haya pasado. Incluye ver las ausencias de todos.':
-    'Report another employee’s absence (for example, when they call in) and edit or cancel anyone’s, even past ones. Includes seeing everyone’s absences.',
+  'Reportar la ausencia de otro empleado (por ejemplo, cuando llama para avisar) y modificar o cancelar la de cualquiera, aunque ya haya pasado.':
+    'Report another employee’s absence (for example, when they call in) and edit or cancel anyone’s, even past ones.',
   'Administrar el personal': 'Manage staff',
   'Crear y editar empleados, contraseñas y enviar accesos por correo.': 'Create and edit employees, passwords and email sign-in details.',
   'Horario de clases, días sin clases y los grados y grupos de la escuela.': 'Class schedule, days off and the school’s grades and groups.',
@@ -389,8 +389,8 @@ export const VIEWS = {
   'Configurar Turnos': 'Set up Turns',
   'Los servicios de Turnos (Enfermería, Trabajo Social, Soporte IT…): quién los atiende, sus motivos y el tiempo para llegar.':
     'The Turns services (Nursing, Social Work, IT support…): who attends them, their reasons and time to arrive.',
-  'Al terminar las clases le llega un aviso con el resumen del día: quién faltó y si se cubrió, los turnos, las alertas, el mantenimiento y quién falta mañana. Incluye ver las ausencias de todos.':
-    'When classes end they get a notice with the day’s summary: who was out and whether it was covered, turns, alerts, maintenance and who is out tomorrow. Includes seeing everyone’s absences.',
+  'Al terminar las clases le llega un aviso con el resumen del día: quién faltó y si se cubrió, los turnos, las alertas, el mantenimiento y quién falta mañana.':
+    'When classes end they get a notice with the day’s summary: who was out and whether it was covered, turns, alerts, maintenance and who is out tomorrow.',
   'Turnos (Enfermería, Trabajo Social)': 'Turns (Nursing, Social Work)',
   'Alertas (No ha llegado, salidas, relevos)': 'Alerts (Not arrived, dismissals, relief)',
   'Reservas del salón': 'Room bookings',
@@ -2460,6 +2460,26 @@ export const SERVER = {
   'Cerrar el turno': 'Close the turn',
   'Se medicó (sin turno)': 'Took medication (no turn)',
   'Anota un medicamento de ahora, sin llamar al maestro': 'Log a medication of right now, without calling the teacher',
+  // Roles y permisos: nothing given by accident, a review before saving, who has each permission.
+  'Ve datos de otros': 'Sees others’ data',
+  'Solo lo que marques: ningún permiso se marca ni se quita solo. Antes de guardar verás qué cambia.':
+    'Only what you mark: no permission is turned on or off by itself. Before saving you’ll see what changes.',
+  'Le das': 'You give',
+  'Le quitas': 'You take away',
+  'Ahora reporta sus propias ausencias.': 'They now report their own absences.',
+  'Ya no reporta sus propias ausencias.': 'They no longer report their own absences.',
+  'Este permiso deja ver información de otras personas. Dalo solo si de verdad lo necesita.':
+    'This permission shows other people’s information. Give it only if it’s truly needed.',
+  'Estos permisos dejan ver información de otras personas. Dalo solo si de verdad lo necesita.':
+    'These permissions show other people’s information. Give them only if they’re truly needed.',
+  'Nadie tiene este rol todavía.': 'Nobody has this role yet.',
+  'Sí, guardar': 'Yes, save',
+  'Revisar': 'Review',
+  'Dado aparte': 'Given apart',
+  '¿Quién tiene cada permiso?': 'Who has each permission?',
+  'Las personas activas que tienen cada permiso y por qué: por su rol, dado aparte en su ficha, o por ser Admin. Para cambiarlo, edita el rol o abre la ficha de la persona.':
+    'The active people who have each permission and why: by their role, given apart in their file, or for being Admin. To change it, edit the role or open the person’s file.',
+  'Nadie lo tiene.': 'Nobody has it.',
   'Ya lo envié': 'I sent them',
   'Salió el estudiante hacia la oficina': 'The student left for the office',
   'Cambiar el tiempo para llegar': 'Change the time to get there',

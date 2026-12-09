@@ -1,7 +1,7 @@
 // Roles y permisos: an Admin adds, renames and deletes the school's roles (Maestro(a),
 // Enfermería, Seguridad…), chooses what each one can do and whether its absences need someone to cover them.
 import { deleteRole, getMe, listEmployees, saveRole } from '../backend.js';
-import { $, PERMISSIONS, busy, dialog, formValues, getSchoolRoles, html, toast } from '../lib.js';
+import { $, NEEDS_ABSENCES, PERMISSIONS, SEES_OTHERS, busy, dialog, formValues, getSchoolRoles, html, permLabel, toast } from '../lib.js';
 import { icon } from '../icons.js';
 import { state } from '../store.js';
 
@@ -21,8 +21,41 @@ async function refreshRoles() {
   if (me) state.me = me;
 }
 
-/** Create (no role) or edit a role. Resolves with the saved role, or null if cancelled. */
-export async function roleDialog(role = null) {
+/** Who has a role (main or other role), active people only. */
+const peopleWith = (employees, key) => (employees || []).filter((e) => e.active !== false && (e.role === key || e.extra_roles?.includes(key)));
+
+/**
+ * Before saving: what changes and for whom, so nothing is given or taken by accident. Resolves true to save.
+ * before/after: permission keys; people: who gets the change.
+ */
+export async function reviewPermissions({ title, before, after, people = null, ownBefore = null, ownAfter = null }) {
+  const give = after.filter((k) => !before.includes(k));
+  const take = before.filter((k) => !after.includes(k));
+  const ownChange = ownBefore !== null && ownBefore !== ownAfter;
+  if (!give.length && !take.length && !ownChange) return true;
+  const sensitive = give.filter((k) => SEES_OTHERS.includes(k));
+  const missing = after.includes('absences') ? [] : after.filter((k) => NEEDS_ABSENCES.includes(k));
+  return dialog({
+    title,
+    body: html`<div class="stack perm-review">
+      ${give.length ? html`<div class="perm-review-block is-give"><strong>${icon('plus', 16)} Le das</strong>
+        <ul>${give.map((k) => html`<li>${permLabel(k)}${SEES_OTHERS.includes(k) ? html` <span class="tag tag-warn">Ve datos de otros</span>` : ''}</li>`)}</ul></div>` : ''}
+      ${take.length ? html`<div class="perm-review-block is-take"><strong>${icon('x', 16)} Le quitas</strong>
+        <ul>${take.map((k) => html`<li>${permLabel(k)}</li>`)}</ul></div>` : ''}
+      ${ownChange ? html`<p class="hint">${ownAfter ? 'Ahora reporta sus propias ausencias.' : 'Ya no reporta sus propias ausencias.'}</p>` : ''}
+      ${sensitive.length ? html`<p class="status-note warn">${icon('alert', 16)} <span>${sensitive.length === 1 ? 'Este permiso deja' : 'Estos permisos dejan'} ver información de otras personas. Dalo solo si de verdad lo necesita.</span></p>` : ''}
+      ${missing.length ? html`<p class="status-note info">${icon('shield', 16)} <span>${missing.map(permLabel).join(', ')}: sin «${permLabel('absences')}» solo verá sus propias ausencias. Nada se marca solo: si lo necesita, márcalo tú.</span></p>` : ''}
+      ${people ? html`<p class="hint">${people.length
+        ? `Cambia para ${people.length === 1 ? '1 persona' : `${people.length} personas`}: ${people.slice(0, 8).map((e) => e.full_name).join(', ')}${people.length > 8 ? ` y ${people.length - 8} más` : ''}.`
+        : 'Nadie tiene este rol todavía.'}</p>` : ''}
+    </div>`,
+    confirmText: 'Sí, guardar',
+    cancelText: 'Revisar',
+  });
+}
+
+/** Create (no role) or edit a role. Resolves with the saved role, or null if cancelled. employees: to say who it changes for. */
+export async function roleDialog(role = null, employees = null) {
   const perms = new Set(role?.permissions || []);
   const coverage = role ? role.coverage : true;
   const ownAbsences = role ? role.own_absences !== false : true;
@@ -33,16 +66,16 @@ export async function roleDialog(role = null) {
       <label class="field"><span>Nombre del rol</span>
         <input name="role_name" maxlength="40" required value="${role?.name || ''}" placeholder="Ej. Enfermería" autocomplete="off"></label>
       <div class="field"><span>Qué puede hacer</span>
+        <p class="hint">Solo lo que marques: ningún permiso se marca ni se quita solo. Antes de guardar verás qué cambia.</p>
         <div class="perm-list">
           <label class="choice"><input type="checkbox" name="own_absences" ${ownAbsences ? 'checked' : ''}>
             <span><strong>${BASE}</strong><small>Avisar desde la app que va a faltar y ver sus ausencias. Quítalo para roles
               que no reportan las suyas aquí.</small></span></label>
           ${PERMISSIONS.map(
             (p) => html`<label class="choice"><input type="checkbox" name="perm" value="${p.key}" ${perms.has(p.key) ? 'checked' : ''}>
-              <span><strong>${p.label}</strong><small>${p.hint}</small></span></label>`,
+              <span><strong>${p.label}${SEES_OTHERS.includes(p.key) ? html` <i class="tag tag-warn perm-tag">Ve datos de otros</i>` : ''}</strong><small>${p.hint}</small></span></label>`,
           )}
         </div>
-        <p class="hint" data-absences-note hidden></p>
       </div>
       <label class="toggle"><input type="checkbox" name="coverage" ${coverage ? 'checked' : ''}>
         <span class="toggle-ui"></span><span>Sus ausencias necesitan cobertura (sustituto)</span></label>
@@ -53,24 +86,6 @@ export async function roleDialog(role = null) {
     confirmText: role ? 'Guardar' : 'Crear rol',
     onOpen(dlg) {
       const form = dlg.querySelector('form');
-      const box = (key) => form.querySelector(`[name=perm][value=${key}]`);
-      // Managing the staff, the reports, registering absences and the day's summary need to see everyone's absences:
-      // turning one on turns that on too, and turning that off turns them off.
-      const NEED_ABSENCES = ['staff', 'reports', 'register', 'summary'];
-      const note = $('[data-absences-note]', form);
-      form.addEventListener('change', (e) => {
-        const key = e.target.matches('[name=perm]') ? e.target.value : null;
-        if (!key) return;
-        if (NEED_ABSENCES.includes(key) && e.target.checked) box('absences').checked = true;
-        const dropped = key === 'absences' && !e.target.checked
-          ? NEED_ABSENCES.filter((k) => box(k).checked)
-          : [];
-        for (const k of dropped) box(k).checked = false;
-        note.textContent = dropped.length
-          ? `También se quitó: ${dropped.map((k) => PERMISSIONS.find((p) => p.key === k).label).join(', ')} (necesitan ver las ausencias de todos).`
-          : '';
-        note.hidden = !dropped.length;
-      });
       form.querySelector('[name=role_name]').focus();
       // Save before closing, so errors (e.g. a repeated name) show in the dialog.
       form.addEventListener(
@@ -80,17 +95,32 @@ export async function roleDialog(role = null) {
           e.stopImmediatePropagation();
           const v = formValues(form);
           const error = $('[data-role-error]', form);
+          error.hidden = true;
+          const name = String(v.role_name || '').trim();
+          const permissions = [...form.querySelectorAll('[name=perm]:checked')].map((c) => c.value);
+          const own = form.querySelector('[name=own_absences]').checked;
           busy(form.querySelector('[type=submit]'), async () => {
             try {
-              const res = await saveRole({
-                key: role?.key,
-                name: String(v.role_name || '').trim(),
-                permissions: [...form.querySelectorAll('[name=perm]:checked')].map((c) => c.value),
-                coverage: form.querySelector('[name=coverage]').checked,
-                own_absences: form.querySelector('[name=own_absences]').checked,
+              const ok = await reviewPermissions({
+                title: role ? `¿Guardar «${name || role.name}»?` : `¿Crear «${name}»?`,
+                before: role ? role.permissions : [],
+                after: permissions,
+                people: role && employees ? peopleWith(employees, role.key) : null,
+                ownBefore: role ? ownAbsences : null,
+                ownAfter: own,
               });
+              if (!ok) return;
+              const res = await saveRole({ key: role?.key, name, permissions, coverage: form.querySelector('[name=coverage]').checked, own_absences: own });
               saved = res.role;
+              // What was saved, exactly: if it isn't what was marked, say so instead of closing.
+              const lost = permissions.filter((k) => !saved.permissions.includes(k));
+              const extra = saved.permissions.filter((k) => !permissions.includes(k));
               await refreshRoles();
+              if (lost.length || extra.length) {
+                error.textContent = `Se guardó distinto a lo marcado: ${[lost.length ? `faltó ${lost.map(permLabel).join(', ')}` : '', extra.length ? `sobró ${extra.map(permLabel).join(', ')}` : ''].filter(Boolean).join('; ')}. Revísalo.`;
+                error.hidden = false;
+                return;
+              }
               // Closes the dialog (its cancel handler resolves it).
               dlg.dispatchEvent(new Event('cancel'));
             } catch (err) {
@@ -104,6 +134,42 @@ export async function roleDialog(role = null) {
     },
   });
   return saved;
+}
+
+/** How a person has a permission: «Dado aparte», «Admin» or the roles that give it; null if they don't. */
+function howHas(e, key, roles) {
+  if (e.perm_denials?.includes(key)) return null;
+  if (e.perm_grants?.includes(key)) return 'Dado aparte';
+  const keys = [e.role, ...(e.extra_roles || [])];
+  if (keys.includes('admin')) return 'Admin';
+  const from = roles.filter((r) => keys.includes(r.key) && r.permissions.includes(key)).map((r) => r.name);
+  return from.length ? `Por su rol: ${from.join(', ')}` : null;
+}
+
+/** «¿Quién puede hacer qué?»: each permission with the people who have it, and why. */
+function whoHasSection(employees, roles) {
+  const people = employees.filter((e) => e.active !== false);
+  return html`<section class="stack who-has">
+    <h3 class="section-title">¿Quién tiene cada permiso?</h3>
+    <p class="hint">Las personas activas que tienen cada permiso y por qué: por su rol, dado aparte en su ficha, o por ser Admin.
+      Para cambiarlo, edita el rol o abre la ficha de la persona.</p>
+    <div class="stack" data-who>
+      ${PERMISSIONS.map((p) => {
+        const list = people.map((e) => [e, howHas(e, p.key, roles)]).filter(([, how]) => how);
+        const taken = people.filter((e) => e.perm_denials?.includes(p.key));
+        return html`<details class="card who-perm" data-who-perm="${p.key}">
+          <summary><strong>${p.label}</strong>
+            ${SEES_OTHERS.includes(p.key) ? html`<span class="tag tag-warn perm-tag">Ve datos de otros</span>` : ''}
+            <span class="count">${list.length}</span></summary>
+          ${list.length
+            ? html`<ul class="who-list">${list.map(([e, how]) => html`<li><a href="#/employees/${e.id}">${e.full_name}</a>
+                <small class="${how === 'Dado aparte' ? 'is-extra' : ''}">${how}</small></li>`)}</ul>`
+            : html`<p class="hint">Nadie lo tiene.</p>`}
+          ${taken.length ? html`<p class="hint">Se lo quitaste a: ${taken.map((e) => e.full_name).join(', ')}.</p>` : ''}
+        </details>`;
+      })}
+    </div>
+  </section>`;
 }
 
 export async function rolesView({ el }) {
@@ -150,6 +216,7 @@ export async function rolesView({ el }) {
           y se le puede dar a cualquier persona además del suyo desde su ficha en Personal (<b>Otros roles</b>). Para borrar un rol, primero cambia
           de rol a las personas que lo tienen (también las desactivadas). Nadie puede dar un rol con más permisos que el suyo.
           Para quitarle un permiso a una persona (también a un Admin), apágalo en su ficha en Personal, en <b>Permisos</b>.</p>
+        ${whoHasSection(employees, roles)}
       </div>`);
 
     $('[data-new]', el).addEventListener('click', async () => {
@@ -161,7 +228,7 @@ export async function rolesView({ el }) {
     });
     for (const btn of el.querySelectorAll('[data-edit]')) {
       btn.addEventListener('click', async () => {
-        const role = await roleDialog(roles.find((r) => r.key === btn.dataset.edit));
+        const role = await roleDialog(roles.find((r) => r.key === btn.dataset.edit), employees);
         if (role) {
           toast('Rol guardado', 'ok');
           await render();
