@@ -2,7 +2,7 @@
 // Paths are relative to this file so the app works under a sub-path (e.g. GitHub Pages).
 // VERSION is a fingerprint of every file in SHELL, written by `npm run sw-version` (CI checks it is up to date): any
 // change to the app changes this file, so phones download the new version.
-const VERSION = 'lah-05310b1c8abe';
+const VERSION = 'lah-a3a438139bd9';
 const SHELL = [
   'index.html',
   'manifest.webmanifest',
@@ -171,7 +171,9 @@ self.addEventListener('push', (event) => {
   }
   // Whose notice (two accounts on one phone): opening it switches to that account (accounts.js, ?as=).
   const uid = typeof data.uid === 'string' ? data.uid : null;
-  const url = scoped(data.url || '');
+  // A message in a turn's chat opens the turn right at its messages.
+  const chat = typeof data.tag === 'string' && data.tag.startsWith('turn-msg-') && !String(data.url || '').includes('?');
+  const url = scoped(`${data.url || ''}${chat ? '?chat=1' : ''}`);
   const urgent = !!data.urgent;
   // Notices about the same thing (an alert and its "Apareció") replace each other.
   const tag = data.tag || data.url || undefined;

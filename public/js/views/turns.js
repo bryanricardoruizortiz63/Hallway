@@ -112,7 +112,10 @@ export function changesSection(events) {
   </section>`;
 }
 
-export const outcomeLabel = (t) => (isSupport(t) && SUPPORT_OUTCOMES[t.outcome]) || OUTCOMES[t.outcome] || 'Terminado';
+/** «Lo vinieron a buscar»: where the student went to meet them (the office, the gate), or picked up at the service. */
+const LEFT_TO = { office: 'Fue a la oficina', gate: 'Fue al portón' };
+export const outcomeLabel = (t) => (isSupport(t) && SUPPORT_OUTCOMES[t.outcome])
+  || (t.outcome === 'picked_up' && LEFT_TO[t.left_to]) || OUTCOMES[t.outcome] || 'Terminado';
 const who = (t) => (isSupport(t) ? `${ticketNo(t)} · ${supportTitle(t)}${t.room ? ` (${t.room})` : ''}` : `${t.student_name} (${t.group_name})`);
 // The group doesn't break at its hyphen.
 const whoHtml = (t) => (isSupport(t) ? html`${ticketNo(t)} · ${supportTitle(t)}` : html`${t.student_name} <span class="nowrap">(${t.group_name})</span>`);
@@ -498,7 +501,26 @@ async function doStep(t, step, value) {
     });
     if (!ok) return false;
   }
-  if (step === 'finish') {
+  if (step === 'finish' && value === 'picked_up' && !isSupport(t)) {
+    // Picked up right here, or the student goes to the office or the gate to meet whoever came (Seguridad hears it).
+    const v = await dialog({
+      title: `Vinieron a buscar a ${t.student_name}`,
+      message: 'No regresa al salón: su maestro lo sabrá.',
+      body: html`<div class="choices">
+        <label class="choice"><input type="radio" name="where" value="picked_up" checked>
+          <span><strong>Lo recogieron aquí</strong><small>Se fue desde ${t.service_name}.</small></span></label>
+        <label class="choice"><input type="radio" name="where" value="picked_up_office">
+          <span><strong>Va a la oficina</strong><small>Lo esperan allí. A Seguridad le llega el aviso.</small></span></label>
+        <label class="choice"><input type="radio" name="where" value="picked_up_gate">
+          <span><strong>Va al portón</strong><small>Lo esperan en la entrada. A Seguridad le llega el aviso.</small></span></label>
+      </div>`,
+      confirmText: 'Cerrar el turno',
+      cancelText: 'Volver',
+      collect: true,
+    });
+    if (!v) return false;
+    value = v.where || 'picked_up';
+  } else if (step === 'finish') {
     const [title, message] = FINISH_ASK[value];
     if (!(await dialog({ title, message: `${who(t)}. ${message}`, confirmText: OUTCOMES[value], cancelText: 'Volver' }))) return false;
   }
@@ -571,7 +593,7 @@ function turnActions(t, service, me) {
     if (t.status === 'waiting') add('arrived', 'Ya está aquí');
     if (t.status === 'arrived') {
       add('return', 'Regresa al salón', 'primary');
-      add('finish', 'Lo recogieron', 'secondary', 'picked_up');
+      add('finish', 'Lo vinieron a buscar', 'secondary', 'picked_up');
       add('finish', 'Referido', 'secondary', 'referred');
     }
   }
@@ -804,6 +826,7 @@ function serviceActions(service) {
   return [
     ['visit', 'either'].includes(service.mode)
       && [`#/turns/new?service=${service.id}&here=1`, 'plus', 'Llegó sin turno', 'Anota a un estudiante que ya está en la oficina'],
+    service.medication && [`#/medication/${service.id}?add=1`, 'check', 'Se medicó (sin turno)', 'Anota un medicamento de ahora, sin llamar al maestro'],
     service.medication && [`#/medication/${service.id}`, 'pill', 'Medicamentos', 'Los estudiantes que se medican y su hora'],
     support && [`#/turns/tickets/${service.id}/new`, 'plus', 'Ticket manual', 'Para un correo, una llamada o quien no pudo pedirlo'],
     support && [`#/turns/tickets/${service.id}`, 'search', 'Buscar tickets y reporte', 'Por fecha, problema, persona o estado; Excel o PDF'],
@@ -1124,7 +1147,7 @@ function steps(t) {
           ['Salió del salón', t.sent_at ? t.teacher_name : null, t.sent_at],
           [`Llegó a ${t.service_name}`, null, t.arrived_at],
           ['Regresa al salón', null, t.returning_at],
-        ]
+        ].filter(([, , at], i) => i < 4 || at || t.status !== 'done')
       : t.service_mode === 'either'
         ? [['Pedido', t.created_by_name, t.created_at]]
         : isSupport(t)
@@ -1142,7 +1165,7 @@ function steps(t) {
             ['Pedido', t.created_by_name, t.created_at],
             [`${t.service_name} va ${isSupport(t) ? 'en camino' : 'al salón'}`, t.on_the_way_at ? t.handled_by_name : null, t.on_the_way_at],
           ];
-  if (t.status === 'done') list.push([outcomeLabel(t), t.closed_by_name, t.closed_at]);
+  if (t.status === 'done') list.push([LEFT_TO[t.left_to] ? `${outcomeLabel(t)}: lo vinieron a buscar` : outcomeLabel(t), t.closed_by_name, t.closed_at]);
   if (t.status === 'cancelled') list.push(t.outcome === 'expired' ? ['Lo cerró el sistema: terminó el horario escolar y no se tomó el turno', null, t.closed_at] : ['Cancelado', t.closed_by_name, t.closed_at]);
   return html`<ol class="timeline steps">
     ${list.map(([label, name, at]) => html`<li class="${at ? 'is-done' : ''}"><strong>${label}</strong>${at ? html`${name ? ` · ${name}` : ''}<small>${timeAgo(at)}</small>` : ''}</li>`)}
@@ -1566,10 +1589,19 @@ const chatDrafts = new Map();
 
 const CHAT_KIND = { call: 'Nota al llamar', cancel: 'Por qué se canceló' };
 
+const canChat = (t, service) => service.serves || t.created_by === state.me.user.id || t.teacher_id === state.me.user.id;
+
+/** «Mensajes» at the top of the turn: goes down to the chat (with how many there are). */
+function chatJump(t, service, messages) {
+  if (messages === null || (!messages.length && !canChat(t, service))) return '';
+  return html`<button type="button" class="btn btn-secondary btn-sm chat-jump" data-chat-jump>${icon('chat', 16)} Mensajes${messages.length
+    ? html` <span class="count">${messages.length}</span>` : ''}</button>`;
+}
+
 function chatSection(t, service, messages) {
   if (messages === null) return '';
   const me = state.me.user;
-  const canWrite = service.serves || t.created_by === me.id || t.teacher_id === me.id;
+  const canWrite = canChat(t, service);
   if (!messages.length && !canWrite) return '';
   const other = service.serves ? (t.teacher_name || t.created_by_name) : t.service_name;
   return html`<section class="card stack turn-chat" data-chat>
@@ -1589,6 +1621,14 @@ function chatSection(t, service, messages) {
         <p class="hint">Los mensajes quedan guardados en el turno: no se pueden cambiar ni borrar.</p>`
       : ''}
   </section>`;
+}
+
+/** Down to the turn's chat, ready to write. */
+function toChat(el) {
+  const chat = $('[data-chat]', el);
+  if (!chat) return;
+  chat.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('[data-chat-body]', chat)?.focus({ preventScroll: true });
 }
 
 function bindChat(el, t, reload) {
@@ -1851,6 +1891,7 @@ export async function turnDetailView(ctx) {
   const id = Number(params[0]);
   const me = state.me.user;
   let history = null;
+  let openedChat = false;
 
   async function load() {
     const [t, services, events, messages, form, covering, files] = await Promise.all([
@@ -1899,6 +1940,7 @@ export async function turnDetailView(ctx) {
             ${service.serves && t.out_of_order ? fact('Orden', 'Se escogió antes que otros turnos de la fila') : ''}
           </div>
           ${steps(t)}
+          ${chatJump(t, service, messages)}
         </section>
         ${actions.map((a) => actionButton(a))}
         ${!isSupport(t) && can(me, 'turn_edit')
@@ -1956,6 +1998,12 @@ export async function turnDetailView(ctx) {
       </div>`);
     bindSteps(el, [t], load);
     bindChat(el, t, load);
+    $('[data-chat-jump]', el)?.addEventListener('click', () => toChat(el));
+    // Opened from a message's notice: right at the chat, once.
+    if (!openedChat && ctx.query?.get('chat') === '1') {
+      openedChat = true;
+      toChat(el);
+    }
     $('[data-restore]', el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
       const v = await dialog({
         title: '¿Reponer el turno?',

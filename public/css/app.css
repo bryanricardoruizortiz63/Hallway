@@ -6257,6 +6257,13 @@ button.live-hero:focus-visible {
 }
 
 /* ---- The turn's chat ---- */
+.chat-jump {
+  align-self: flex-start;
+  gap: 6px;
+}
+.turn-chat {
+  scroll-margin-top: 72px;
+}
 .chat-list {
   display: flex;
   flex-direction: column;
