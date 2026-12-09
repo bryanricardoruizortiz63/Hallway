@@ -210,6 +210,7 @@ function renderShell(route, path) {
               <img class="me-btn-badge" src="${appIcon()}" alt="" width="16" height="16" data-app-icon>
             </button>
             <div class="topbar-title"><h1 id="page-title"></h1><small>${user.full_name.split(' ')[0]} · ${school.name}</small></div>
+            <span class="topbar-extra" data-topbar-extra></span>
             <a class="icon-btn" href="#/notifications" aria-label="Avisos">${icon('bell', 22)}<b class="dot" data-unread hidden></b></a>
           </header>
           <main id="view" class="view"></main>
@@ -228,6 +229,9 @@ function renderShell(route, path) {
   document.getElementById('page-title').textContent = title;
   document.title = `${title ? `${title} · ` : ''}Hallway`;
   appRoot.querySelector('.topbar').classList.toggle('has-back', !!route.back);
+  // A button a screen puts next to the bell (the turn's «Mensajes»): only while that screen is open.
+  const extra = appRoot.querySelector('[data-topbar-extra]');
+  if (extra) extra.innerHTML = '';
   // The tab whose path matches best (/turns/panel/… is Datos, not Turnos).
   const fit = (tab) => Math.max(0, ...tab.dataset.match.split(',')
     .filter((m) => path === m || path.startsWith(m.endsWith('/') ? m : `${m}/`)).map((m) => m.length));

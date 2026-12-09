@@ -418,6 +418,7 @@ export const EN_PATTERNS = [
   [/^Llegó a (.+)$/, (s) => `Arrived at ${s}`],
   [/^A sus maestros les llega «Envía a … a (.+)», como en un turno\.$/, 'Their teachers get “Send … to $1”, as in a turn.'],
   [/^Llamaste a (.+)\. A sus maestros les llegó el aviso\.$/, 'You called $1. Their teachers got the notice.'],
+  [/^Mensajes del turno \((\d+)\)$/, 'Turn messages ($1)'],
   [/^Vinieron a buscar a (.+)$/, 'Someone came for $1'],
   [/^Se fue desde (.+)\.$/, 'They left from $1.'],
   [/^(.+): se medicó\. Quedó anotado\.$/, '$1: took it. It’s logged.'],

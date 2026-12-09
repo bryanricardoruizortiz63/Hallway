@@ -6316,9 +6316,26 @@ button.live-hero:focus-visible {
 }
 
 /* ---- The turn's chat ---- */
+.topbar-extra {
+  display: contents;
+}
 .chat-jump {
-  align-self: flex-start;
-  gap: 6px;
+  position: relative;
+  color: var(--primary, #1e4fd8);
+}
+.chat-jump .badge-count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--primary, #1e4fd8);
+  color: #fff;
+  font: 700 11px/18px system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--surface, #fff);
 }
 .turn-chat {
   scroll-margin-top: 72px;
