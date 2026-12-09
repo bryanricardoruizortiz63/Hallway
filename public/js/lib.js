@@ -70,7 +70,7 @@ export const ROLE_LABELS = {
 /** What a role can do besides reporting its own absences. */
 export const PERMISSIONS = [
   { key: 'absences', label: 'Ver y confirmar las ausencias de todos', hint: 'Ausencias de hoy, lista de todas, marcar como recibidas, cobertura y avisos de ausencias nuevas.' },
-  { key: 'register', label: 'Registrar ausencias del personal', hint: 'Reportar la ausencia de otro empleado (por ejemplo, cuando llama para avisar) y modificar o cancelar la de cualquiera, aunque ya haya pasado. Incluye ver las ausencias de todos.' },
+  { key: 'register', label: 'Registrar ausencias del personal', hint: 'Reportar la ausencia de otro empleado (por ejemplo, cuando llama para avisar) y modificar o cancelar la de cualquiera, aunque ya haya pasado.' },
   { key: 'staff', label: 'Administrar el personal', hint: 'Crear y editar empleados, contraseñas y enviar accesos por correo.' },
   { key: 'calendar', label: 'Calendario escolar', hint: 'Horario de clases, días sin clases y los grados y grupos de la escuela.' },
   { key: 'rooms', label: 'Aprobar reservas del salón', hint: 'Aprueba, rechaza y cancela las reservas del salón de conferencias; las suyas se aprueban al momento. Ve el uso del salón y su Excel.' },
@@ -88,8 +88,14 @@ export const PERMISSIONS = [
   { key: 'turn_details', label: 'Ver el detalle de los turnos', hint: 'El motivo y el resultado de todos los turnos con los estudiantes: en el historial, en Buscar turnos y en En vivo. Sin este permiso solo los ve quien atiende el turno y quien lo pidió.' },
   { key: 'turn_edit', label: 'Editar turnos', hint: 'Corrige el estudiante de un turno de Enfermería, Trabajo Social y los demás servicios: su nombre y su grado y grupo, cuando se escribió mal. Lo que decía antes queda en el historial del turno, con quién lo cambió y por qué.' },
   { key: 'turn_search', label: 'Buscar turnos', hint: 'Busca los turnos de hoy y de días anteriores por estudiante, quién lo pidió, servicio y grupo, y los abre.' },
-  { key: 'summary', label: 'Resumen del día', hint: 'Al terminar las clases le llega un aviso con el resumen del día: quién faltó y si se cubrió, los turnos, las alertas, el mantenimiento y quién falta mañana. Incluye ver las ausencias de todos.' },
+  { key: 'summary', label: 'Resumen del día', hint: 'Al terminar las clases le llega un aviso con el resumen del día: quién faltó y si se cubrió, los turnos, las alertas, el mantenimiento y quién falta mañana.' },
 ];
+
+/** Permissions that show other people's information (absences, history, the students' turns): marked in the editors. */
+export const SEES_OTHERS = ['absences', 'register', 'staff', 'reports', 'summary', 'live', 'history', 'absence_search', 'turn_details', 'turn_search'];
+/** Permissions whose screens list everyone's absences: without «Ver y confirmar las ausencias de todos» they show only one's own. */
+export const NEEDS_ABSENCES = ['register', 'staff', 'reports'];
+export const permLabel = (key) => PERMISSIONS.find((p) => p.key === key)?.label || key;
 
 /** Duties rather than powers over other people's data: whoever manages the staff can give a role with them. */
 export const DUTIES = ['maintenance'];

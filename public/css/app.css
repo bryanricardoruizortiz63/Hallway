@@ -2624,6 +2624,65 @@ input[type='color'] {
   gap: 8px;
 }
 
+.perm-tag {
+  display: inline-block;
+  font-style: normal;
+  margin-left: 4px;
+  font-size: 0.68rem;
+  vertical-align: middle;
+}
+.perm-review ul {
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+.perm-review-block {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+}
+.perm-review-block > strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.perm-review-block.is-give > strong {
+  color: var(--ok, #157f3b);
+}
+.perm-review-block.is-take > strong {
+  color: var(--danger, #c0262d);
+}
+.who-perm summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.who-perm summary .count {
+  margin-left: auto;
+}
+.who-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.who-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.who-list small {
+  color: var(--muted, #667);
+}
+.who-list small.is-extra {
+  color: var(--warn, #9a5b00);
+  font-weight: 600;
+}
+
 .choice.is-fixed {
   cursor: default;
   opacity: 0.75;

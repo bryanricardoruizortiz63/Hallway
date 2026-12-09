@@ -170,8 +170,7 @@ function parseExtraRoles(me: Me, value: unknown, main: string): string[] {
 function parsePermissions(value: unknown): string[] {
   const list = Array.isArray(value) ? value.map(String) : [];
   if (list.some((p) => !PERMISSIONS.includes(p))) throw new HttpError(400, 'Permiso no válido.');
-  // Managing staff, reports, registering absences and the day's summary need to see everyone's absences.
-  if (['staff', 'reports', 'register', 'summary'].some((p) => list.includes(p))) list.push('absences');
+  // Exactly what the Admin marked: nothing is added on its own (a permission given by accident is a leak).
   return PERMISSIONS.filter((p) => list.includes(p));
 }
 
