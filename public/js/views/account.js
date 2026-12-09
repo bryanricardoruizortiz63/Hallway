@@ -102,6 +102,8 @@ const CAUSES = [
   { key: 'staff', test: /^#\/employees\b/, label: 'Personal y contraseñas', icon: 'key' },
   { key: 'other', test: /./, label: 'Otros avisos', icon: 'bell' },
 ];
+/** A message in a turn's chat («💬 …») opens the turn right at its messages. */
+const chatLink = (n) => (n.link && /^#\/turns\/\d+$/.test(n.link) && n.title?.startsWith('💬') ? `${n.link}?chat=1` : n.link || '#/notifications');
 const causeOf = (n) => CAUSES.find((c) => c.test.test(n.link || '')) || CAUSES.at(-1);
 
 /** «Hoy», «Ayer» or «Lunes, 3 de noviembre». */
@@ -146,7 +148,7 @@ export async function notificationsView({ el, isCurrent, onLeave }) {
           ${d.causes.map((b) => html`<div class="notice-cause">
             <h4 class="notice-cause-title">${icon(b.cause.icon, 16)} ${b.cause.label} <span class="count">${b.items.length}</span></h4>
             <div class="list">${b.items.map(
-              (n) => html`<a class="item notif ${n.read_at ? '' : 'unread'}" href="${n.link || '#/notifications'}" data-id="${n.id}">
+              (n) => html`<a class="item notif ${n.read_at ? '' : 'unread'}" href="${chatLink(n)}" data-id="${n.id}">
                 <span class="notif-icon">${icon(b.cause.icon, 18)}</span>
                 <span class="item-main">
                   <strong>${n.title}</strong>

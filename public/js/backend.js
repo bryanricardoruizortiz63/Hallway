@@ -1278,6 +1278,13 @@ export const callMedication = (planId, time) => rpc('call_medication', { p_plan:
 /** status: 'given', 'absent', 'not_given' (with reason) or 'pending' (undo). */
 export const markMedication = (planId, day, time, status, reason) =>
   rpc('mark_medication', { p_plan: planId, p_day: day, p_time: time, p_status: status, p_reason: reason || null });
+/** A dose of right now, not on the list: action 'given' («Ya se medicó») or 'call' («Llamarlo ahora»). */
+export const addMedicationDose = (serviceId, name, group, medication, action) => rpc('add_medication_dose', {
+  p_service: serviceId, p_name: name, p_group: group, p_medication: medication, p_action: action,
+});
+/** As markMedication, for a dose by its id (one of right now). */
+export const markMedicationDose = (doseId, status, reason) =>
+  rpc('mark_medication_dose', { p_dose: doseId, p_status: status, p_reason: reason || null });
 /** Every dose of a period (the record). */
 export const medicationLog = (serviceId, from, to) =>
   fetchAll(() => sb.rpc('medication_log', { p_service: serviceId, p_from: from, p_to: to }).order('id'));

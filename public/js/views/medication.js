@@ -2,13 +2,16 @@
 //   #/medication/:service            «Hoy» (the day's doses: call, «Se medicó», «Ausente», «No se medicó»),
 //                                     «Estudiantes» (the list) and «Registro» (a period, to download).
 //   #/medication/:service/plan/:id   a student of the list, new («new») or changed.
+//   «Anotar ahora» (in «Hoy»): a dose of right now for any student, not on the list: «Ya se medicó» or «Llamarlo ahora».
 // At each time the app calls the student by itself (a turn already called: the group's teachers hear «💊 Envía a …»
 // and tap «Ya salió»), or reminds the nurse to do it. Only whoever attends the service and the dirección see it.
 import {
+  addMedicationDose,
   callMedication,
   downloadXlsx,
   endMedicationPlan,
   markMedication,
+  markMedicationDose,
   medicationDay,
   medicationLog,
   medicationPlans,
@@ -76,6 +79,8 @@ function todayTab(ctx, slot, service) {
       <label class="field"><span>Día</span>
         <input type="date" data-day value="${today}" min="${addDays(today, -30)}" max="${today}"></label>
       <p class="hint">Puedes marcar los últimos 30 días.</p>
+      ${service.serves ? html`<button type="button" class="btn btn-secondary btn-block" data-now>${icon('plus', 18)} Anotar un medicamento ahora</button>
+        <p class="hint">Para quien no está en la lista: anota que ya se medicó, o llámalo ahora.</p>` : ''}
     </section>
     <div class="stack" data-doses></div>`);
   const list = $('[data-doses]', slot);
@@ -89,8 +94,8 @@ function todayTab(ctx, slot, service) {
       ? `Llamado a las ${fmtTime(new Date(d.called_at))}${d.called_by_name ? ` · ${d.called_by_name}` : ''}`
       : done
         ? `${fmtTime(new Date(d.done_at))}${d.done_by_name ? ` · ${d.done_by_name}` : ''}`
-        : d.auto_call ? (isToday && !late ? 'Se llama solo a su hora' : 'No se llamó') : 'Lo llamas tú';
-    return html`<li class="card med-dose st-${d.status} ${late ? 'is-late' : ''}" data-dose="${d.plan_id}|${d.at_time}">
+        : !d.plan_id ? 'Fuera de la lista' : d.auto_call ? (isToday && !late ? 'Se llama solo a su hora' : 'No se llamó') : 'Lo llamas tú';
+    return html`<li class="card med-dose st-${d.status} ${late ? 'is-late' : ''}" data-dose="${d.plan_id || ''}|${d.at_time}|${d.dose_id || ''}">
       <div class="med-head">
         <span class="med-who"><strong>${d.student_name}</strong><small>${d.group_name}</small></span>
         <span class="med-status">${late ? 'Le tocaba ya' : STATUS[d.status]}</span>
@@ -99,8 +104,8 @@ function todayTab(ctx, slot, service) {
       ${d.note ? html`<p class="hint">${d.note}</p>` : ''}
       ${d.reason ? html`<p class="med-reason">${d.reason}</p>` : ''}
       <p class="hint">${who}${d.request_id ? html` · <a href="#/turns/${d.request_id}">Ver el turno</a>` : ''}</p>
-      ${d.plan_id ? html`<div class="button-row">
-        ${open && isToday && d.status === 'pending' ? html`<button type="button" class="btn btn-secondary btn-sm" data-call>${icon('bell', 16)} Llamar</button>` : ''}
+      ${d.plan_id || d.dose_id ? html`<div class="button-row">
+        ${d.plan_id && open && isToday && d.status === 'pending' ? html`<button type="button" class="btn btn-secondary btn-sm" data-call>${icon('bell', 16)} Llamar</button>` : ''}
         ${open ? html`<button type="button" class="btn btn-primary btn-sm" data-mark="given">${icon('check', 16)} Se medicó</button>
           <button type="button" class="btn btn-ghost btn-sm" data-mark="absent">Ausente</button>
           <button type="button" class="btn btn-ghost btn-sm" data-mark="not_given">No se medicó</button>` : ''}
@@ -133,8 +138,8 @@ function todayTab(ctx, slot, service) {
 
   function bind(data) {
     for (const card of list.querySelectorAll('[data-dose]')) {
-      const [planId, time] = card.dataset.dose.split('|');
-      const d = (data.doses || []).find((x) => String(x.plan_id) === planId && x.at_time === time);
+      const [planId, time, doseId] = card.dataset.dose.split('|');
+      const d = (data.doses || []).find((x) => (planId ? String(x.plan_id) === planId : String(x.dose_id) === doseId) && x.at_time === time);
       card.querySelector('[data-call]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
         await callMedication(Number(planId), time);
         toast(`Llamaste a ${d.student_name}. A sus maestros les llegó el aviso.`, 'ok');
@@ -159,13 +164,25 @@ function todayTab(ctx, slot, service) {
             if (!r) return;
             reason = r.note?.trim() || null;
           }
-          await markMedication(Number(planId), data.day, time, status, reason);
+          if (planId) await markMedication(Number(planId), data.day, time, status, reason);
+          else await markMedicationDose(Number(doseId), status, reason);
           if (status !== 'pending') toast(`${d.student_name}: ${STATUS[status].toLowerCase()}.`, 'ok');
           await load();
         }));
       }
     }
   }
+
+  $('[data-now]', slot)?.addEventListener('click', async () => {
+    const d = await addNow(service);
+    if (!d) return;
+    if (day !== today) {
+      day = today;
+      $('[data-day]', slot).value = today;
+    }
+    await load().catch((err) => toast(err.message, 'error'));
+  });
+  if (ctx.query?.get('add') === '1') $('[data-now]', slot)?.click();
 
   $('[data-day]', slot).addEventListener('change', (e) => {
     if (!e.target.value) return;
@@ -174,6 +191,39 @@ function todayTab(ctx, slot, service) {
   });
   keepFresh(ctx, load);
   return load();
+}
+
+/** «Anotar un medicamento ahora»: a student not on the list, «Ya se medicó» (only written down) or «Llamarlo ahora». */
+async function addNow(service) {
+  const { groups } = schoolCalendar(state.me.school);
+  return dialog({
+    title: 'Anotar un medicamento ahora',
+    body: html`<div class="stack">
+      <label class="field"><span>Nombre y apellidos</span>
+        <input name="name" maxlength="100" autocomplete="off" required placeholder="Ej. Carlos Méndez"></label>
+      <label class="field"><span>Grupo</span><select name="group" required>
+        <option value="">Elige el grupo</option>
+        ${groups.map((g) => html`<option value="${g}">${g}</option>`)}
+      </select></label>
+      <label class="field"><span>Medicamento y dosis</span>
+        <input name="medication" maxlength="120" required placeholder="Ej. Ibuprofeno 200 mg"></label>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="action" value="given" checked>
+          <span><strong>Ya se medicó</strong><small>Está aquí o ya se fue: solo queda anotado. No se le avisa al maestro.</small></span></label>
+        <label class="choice"><input type="radio" name="action" value="call">
+          <span><strong>Llamarlo ahora</strong><small>A sus maestros les llega «Envía a … a ${service.name}», como en un turno.</small></span></label>
+      </div>
+    </div>`,
+    confirmText: 'Anotar',
+    onSubmit: async (v) => {
+      if (!v.group) throw new Error('Elige el grupo.');
+      const d = await addMedicationDose(service.id, v.name, v.group, v.medication, v.action);
+      toast(v.action === 'call'
+        ? `Llamaste a ${d.student_name}. A sus maestros les llegó el aviso.`
+        : `${d.student_name}: se medicó. Quedó anotado.`, 'ok');
+      return d;
+    },
+  });
 }
 
 /** «No se medicó»: why (a quick choice or written). */
