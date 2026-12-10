@@ -2422,6 +2422,20 @@ export const SERVER = {
   'Sí, quitar': 'Yes, remove',
   'Si el teléfono te muestra varias, elige la de': 'If the phone shows several, pick the one for',
   'Es la passkey de': 'It’s the passkey of',
+  'No configurada': 'Not set up',
+  'No tiene passkeys.': 'No passkeys.',
+  'Quita lo que ya no use (un teléfono que cambió, una passkey con un nombre que no se entiende). La próxima vez que Hallway le pida el segundo paso, podrá configurarlo de nuevo. Se le avisa y queda en el historial.':
+    'Remove what they no longer use (a phone they changed, a passkey with a name that makes no sense). Next time Hallway asks for the second step, they can set it up again. They’re told and it stays in the history.',
+  'Listo: se quitó.': 'Done: removed.',
+  '¿Quitar la app de autenticación?': 'Remove the authenticator app?',
+  '¿Quitar esta passkey?': 'Remove this passkey?',
+  'Ya no se usará su código para esta cuenta. Después puedes añadir una passkey sin código, y la app de autenticación se configura de nuevo la próxima vez que Hallway la pida (con un nombre claro para esta cuenta).':
+    'Its code won’t be used for this account anymore. Then you can add a passkey without a code, and the authenticator app is set up again the next time Hallway asks (with a clear name for this account).',
+  'Se quitó la app de autenticación.': 'The authenticator app was removed.',
+  'Si en la app tienes varias entradas «Hallway», cada una es de una cuenta: si el código no funciona, prueba con la otra.':
+    'If the app has several “Hallway” entries, each is for one account: if the code doesn’t work, try the other.',
+  '¿No tienes el código? Como Admin, cierra esta ventana y toca': 'No code? As Admin, close this window and tap',
+  'en «App de autenticación»: después añades la passkey sin código.': 'on “Authenticator app”: then you add the passkey without a code.',
   'Si el teléfono te muestra varias con un nombre raro («u…@users.leap-hub.local»), son las de tus cuentas: cuando uses la correcta, Hallway la recuerda y la próxima vez te ofrece solo esa.':
     'If the phone shows several with an odd name (“u…@users.leap-hub.local”), they’re your accounts’ ones: once you use the right one, Hallway remembers it and next time offers only that one.',
   'Para que salga con tu nombre, quítala y añádela otra vez en Mi perfil.': 'To have it show your name, remove it and add it again in My profile.',
