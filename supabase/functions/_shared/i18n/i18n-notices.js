@@ -296,6 +296,8 @@ export const NOTICE_PATTERNS = [
   [/^(.+) te activó la verificación en dos pasos: una vez al día Hallway te pedirá el código de tu app de autenticación \(Google o Microsoft Authenticator\)\. La primera vez te ayuda a configurarla\.$/,
     '$1 turned on two-step verification for you: once a day Hallway will ask for the code from your authenticator app (Google or Microsoft Authenticator). The first time it helps you set it up.'],
   [/^(.+) te quitó la verificación en dos pasos: Hallway ya no te pedirá el código\.$/, '$1 turned off two-step verification for you: Hallway won’t ask for the code anymore.'],
+  [/^Cambió tu verificación en dos pasos$/, 'Your two-step verification changed'],
+  [/^(.+) quitó (.+) de tu cuenta\. Puedes configurarla de nuevo en Mi perfil\.$/, (who, what) => `${who} removed ${what.replace('la app de autenticación', 'the authenticator app').replace(/^la passkey /, 'the passkey ')} from your account. You can set it up again in My profile.`],
   [/^Nuevo código de escuela: (.+)$/, 'New school code: $1'],
   [/^Tu usuario y tu contraseña no cambian\. Si la app te pide el código, escribe (.+)\.$/, 'Your username and password don’t change. If the app asks for the code, type $1.'],
   [/^Descarga el respaldo del año escolar$/, 'Download the school year’s backup'],

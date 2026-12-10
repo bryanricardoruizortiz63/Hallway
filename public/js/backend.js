@@ -585,6 +585,11 @@ export async function listEmployees() {
 export const setRequireMfa = (ids, on, reset = false) => rpc('set_require_mfa', { p_ids: ids, p_on: on, p_reset: reset });
 /** Removes their configured authenticator: next time they set it up again from the QR. */
 export const resetMfa = (ids) => rpc('reset_mfa', { p_ids: ids });
+/** The Admin: a person's second step, { totp: { created_at } | null, passkeys: [{ id, name, created_at, last_used_at }] }. */
+export const adminSecondSteps = (userId) => rpc('admin_second_steps', { p_user: userId });
+/** The Admin removes a passkey (passkeyId) or the authenticator app (totp: true) of a person, their own included. */
+export const adminRemoveSecondStep = (userId, { passkeyId = null, totp = false }) =>
+  rpc('admin_remove_second_step', { p_user: userId, p_passkey: passkeyId, p_totp: totp });
 
 export async function getEmployee(id) {
   const row = await run(sb.from('employees_v').select('*').eq('id', id).maybeSingle());

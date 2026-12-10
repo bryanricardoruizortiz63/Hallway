@@ -6,6 +6,7 @@ import {
   copyText,
   dialog,
   DUTIES,
+  fmtDate,
   fmtDateTime,
   formValues,
   getSchoolRoles,
@@ -33,6 +34,8 @@ import {
   listEmployees,
   previewEmail,
   resetMfa,
+  adminRemoveSecondStep,
+  adminSecondSteps,
   setRequireMfa,
   removeEmailAccount,
   resetEmployeePassword,
@@ -349,11 +352,14 @@ export async function employeeFormView({ el, params, setTitle }) {
               : ''}
             <button type="button" class="btn btn-secondary btn-block" data-reset>${icon('key', 18)} Restablecer contraseña</button>
             ${self ? '' : html`<button type="button" class="btn btn-ghost-danger btn-block" data-delete>${icon('trash', 18)} Eliminar empleado</button>`}
-          </section>`}
+          </section>
+          ${isAdmin(me) ? html`<section class="card stack" data-second-admin></section>` : ''}`}
     </form>`);
 
   bindPasswordToggles(el);
   if (!isNew && employee.app_version) markVersion(el, employee.app_version);
+  const secondSlot = $('[data-second-admin]', el);
+  if (secondSlot) secondStepAdminCard(secondSlot, employee).catch(() => secondSlot.remove());
   const form = $('[data-form]', el);
 
   const roleSelect = $('[data-role]', el);
@@ -481,6 +487,52 @@ export async function employeeFormView({ el, params, setTitle }) {
       go('/employees', { replace: true });
     });
   });
+}
+
+// ---- Verificación en dos pasos de una persona (el Admin) ------------------------------------------------------------
+
+/**
+ * The person's second step for the Admin: their authenticator app and their passkeys, each one with «Quitar» (no code
+ * needed). The person hears it; it goes in the history.
+ */
+async function secondStepAdminCard(slot, employee) {
+  const steps = await adminSecondSteps(employee.id);
+  const when = (at) => (at ? fmtDate(todayStr(new Date(at))) : '—');
+  slot.innerHTML = String(html`
+    <h2 class="card-title">${icon('shield')} Verificación en dos pasos</h2>
+    <div class="list">
+      <div class="item">
+        <span class="item-icon">${icon('key')}</span>
+        <span class="item-main"><strong>App de autenticación</strong>
+          <span class="item-sub">${steps.totp ? `Configurada el ${when(steps.totp.created_at)}` : 'No configurada'}</span></span>
+        ${steps.totp ? html`<button type="button" class="btn btn-ghost-danger btn-sm" data-second-totp>Quitar</button>` : ''}
+      </div>
+      ${steps.passkeys.map((p) => html`<div class="item">
+        <span class="item-icon">${icon('fingerprint')}</span>
+        <span class="item-main"><strong>${String(p.name || 'Passkey').replace(/ · [a-z0-9]{4}$/, '')}</strong>
+          <span class="item-sub">Passkey · creada el ${when(p.created_at)}${p.last_used_at ? ` · usada el ${when(p.last_used_at)}` : ''}</span></span>
+        <button type="button" class="btn btn-ghost-danger btn-sm" data-second-passkey="${p.id}">Quitar</button>
+      </div>`)}
+      ${steps.passkeys.length ? '' : html`<p class="hint">No tiene passkeys.</p>`}
+    </div>
+    <p class="hint">Quita lo que ya no use (un teléfono que cambió, una passkey con un nombre que no se entiende). La próxima vez que Hallway
+      le pida el segundo paso, podrá configurarlo de nuevo. Se le avisa y queda en el historial.</p>`);
+  const remove = (btn, what, label) => busy(btn, async () => {
+    const ok = await dialog({
+      title: `¿Quitar ${label}?`,
+      message: `${employee.full_name} ya no podrá usarla para la verificación en dos pasos. Si no le queda otra, la próxima vez la configura de nuevo.`,
+      confirmText: 'Quitar',
+      danger: true,
+    });
+    if (!ok) return;
+    await adminRemoveSecondStep(employee.id, what);
+    toast('Listo: se quitó.', 'ok');
+    await secondStepAdminCard(slot, employee);
+  });
+  $('[data-second-totp]', slot)?.addEventListener('click', (e) => remove(e.currentTarget, { totp: true }, 'la app de autenticación'));
+  for (const b of slot.querySelectorAll('[data-second-passkey]')) {
+    b.addEventListener('click', (e) => remove(e.currentTarget, { passkeyId: b.dataset.secondPasskey }, 'esta passkey'));
+  }
 }
 
 // ---- Permisos de una persona -----------------------------------------------------------------------------------
