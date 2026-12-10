@@ -1591,11 +1591,21 @@ const CHAT_KIND = { call: 'Nota al llamar', cancel: 'Por qué se canceló' };
 
 const canChat = (t, service) => service.serves || t.created_by === state.me.user.id || t.teacher_id === state.me.user.id;
 
-/** «Mensajes» at the top of the turn: goes down to the chat (with how many there are). */
+/**
+ * «Mensajes» next to the bell, at the top of the screen: goes down to the turn's chat, with how many messages it has.
+ * Put in the top bar (app.js clears it when the screen changes).
+ */
 function chatJump(t, service, messages) {
-  if (messages === null || (!messages.length && !canChat(t, service))) return '';
-  return html`<button type="button" class="btn btn-secondary btn-sm chat-jump" data-chat-jump>${icon('chat', 16)} Mensajes${messages.length
-    ? html` <span class="count">${messages.length}</span>` : ''}</button>`;
+  const slot = document.querySelector('[data-topbar-extra]');
+  if (!slot) return;
+  if (messages === null || (!messages.length && !canChat(t, service))) {
+    slot.innerHTML = '';
+    return;
+  }
+  const n = messages.length;
+  slot.innerHTML = String(html`<button type="button" class="icon-btn chat-jump" data-chat-jump
+    aria-label="${n ? `Mensajes del turno (${n})` : 'Mensajes del turno'}" title="Mensajes del turno">${icon('chat', 22)}${n
+    ? html`<b class="badge-count">${n > 99 ? '99+' : n}</b>` : ''}</button>`);
 }
 
 function chatSection(t, service, messages) {
@@ -1940,7 +1950,6 @@ export async function turnDetailView(ctx) {
             ${service.serves && t.out_of_order ? fact('Orden', 'Se escogió antes que otros turnos de la fila') : ''}
           </div>
           ${steps(t)}
-          ${chatJump(t, service, messages)}
         </section>
         ${actions.map((a) => actionButton(a))}
         ${!isSupport(t) && can(me, 'turn_edit')
@@ -1998,7 +2007,8 @@ export async function turnDetailView(ctx) {
       </div>`);
     bindSteps(el, [t], load);
     bindChat(el, t, load);
-    $('[data-chat-jump]', el)?.addEventListener('click', () => toChat(el));
+    chatJump(t, service, messages);
+    document.querySelector('[data-chat-jump]')?.addEventListener('click', () => toChat(el));
     // Opened from a message's notice: right at the chat, once.
     if (!openedChat && ctx.query?.get('chat') === '1') {
       openedChat = true;
