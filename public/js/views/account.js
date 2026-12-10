@@ -21,7 +21,7 @@ import {
 } from '../pwa.js';
 import { go, homePath, logout, setUnread, state } from '../store.js';
 import {
-  PASSKEY_HOST, addAccount, addPasskey, cancelCode, checkCode, checkPasskey, codeGiven, lastStep, needsCodeForPasskeys, passkeyHere, passkeysHere, rememberStep,
+  PASSKEY_HOST, addAccount, addPasskey, passkeyLabel, cancelCode, checkCode, checkPasskey, codeGiven, lastStep, needsCodeForPasskeys, passkeyHere, passkeysHere, rememberStep,
   removePasskey, savedAccounts, secondSteps, startAuthenticator, switchAccount,
 } from '../accounts.js';
 
@@ -532,7 +532,8 @@ async function secondStepCard(slot, me) {
     </div>
     ${here
       ? mine
-        ? html`<p class="hint">Este equipo ya tiene tu passkey.</p>`
+        ? html`<p class="hint">Este equipo ya tiene tu passkey. En el teléfono sale como <strong>${passkeyLabel(me)}</strong>; si sale con un
+            nombre raro («u…@users.leap-hub.local»), quítala y añádela otra vez para que tenga tu nombre.</p>`
         : html`<button type="button" class="btn btn-secondary" data-add-passkey>${icon('fingerprint', 18)} Añadir passkey de este equipo</button>`
       : html`<p class="hint">Las passkeys se añaden desde <strong>${PASSKEY_HOST}</strong>, en un teléfono o computadora que las acepte.</p>`}`);
   $('[data-add-passkey]', slot)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
@@ -881,7 +882,9 @@ export async function verifyCodeView({ el }) {
             : html`<p class="otp-lead">Usa Face ID, tu huella o el PIN de este equipo.</p>
               <button type="button" class="btn btn-primary btn-block btn-lg" data-passkey>${icon('fingerprint', 20)} Usar passkey</button>
               ${savedAccounts().length > 1
-                ? html`<p class="otp-hint">Si el teléfono te muestra varias, elige la de <strong>${me.user.full_name}</strong>.</p>`
+                ? html`<p class="otp-hint">Es la passkey de <strong>${passkeyLabel(me)}</strong>. Si el teléfono te muestra varias con un
+                    nombre raro («u…@users.leap-hub.local»), son las de tus cuentas: cuando uses la correcta, Hallway la recuerda y la
+                    próxima vez te ofrece solo esa. Para que salga con tu nombre, quítala y añádela otra vez en Mi perfil.</p>`
                 : ''}
               <p class="otp-hint">¿Este equipo no tiene tu passkey? Usa el código de la app${steps.totp ? '' : ' o crea una nueva en Mi perfil después de entrar'}.</p>`}
           <p class="otp-status" data-passkey-status aria-live="polite"></p>

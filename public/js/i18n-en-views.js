@@ -2421,6 +2421,13 @@ export const SERVER = {
   'Si es la única forma que tienes de verificar, la próxima vez tendrás que configurar la app de autenticación.': 'If it’s your only way to verify, next time you’ll have to set up the authenticator app.',
   'Sí, quitar': 'Yes, remove',
   'Si el teléfono te muestra varias, elige la de': 'If the phone shows several, pick the one for',
+  'Es la passkey de': 'It’s the passkey of',
+  'Si el teléfono te muestra varias con un nombre raro («u…@users.leap-hub.local»), son las de tus cuentas: cuando uses la correcta, Hallway la recuerda y la próxima vez te ofrece solo esa.':
+    'If the phone shows several with an odd name (“u…@users.leap-hub.local”), they’re your accounts’ ones: once you use the right one, Hallway remembers it and next time offers only that one.',
+  'Para que salga con tu nombre, quítala y añádela otra vez en Mi perfil.': 'To have it show your name, remove it and add it again in My profile.',
+  'En el teléfono sale como': 'On the phone it shows as',
+  '; si sale con un nombre raro («u…@users.leap-hub.local»), quítala y añádela otra vez para que tenga tu nombre.':
+    '; if it shows an odd name (“u…@users.leap-hub.local”), remove it and add it again so it has your name.',
   'Primero escribe el código de tu app de autenticación; después podrás seguir con la passkey.': 'First type your authenticator app’s code; then you can continue with the passkey.',
   'Primero, el código de tu app': 'First, your app’s code',
   'Para añadir o quitar passkeys, escribe el código de 6 números que te sale para Hallway en tu app de autenticación.': 'To add or remove passkeys, type the 6-digit code your authenticator app shows for Hallway.',

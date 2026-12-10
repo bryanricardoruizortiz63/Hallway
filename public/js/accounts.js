@@ -318,11 +318,80 @@ export async function needsCodeForPasskeys() {
 }
 
 /** Makes a passkey on this device for the open account (Face ID, huella o PIN). Returns its id. */
+// ---- Which passkey is whose (two accounts on one phone) ---------------------------------------------------------------
+// Supabase gives every passkey the account's internal address as its name, the same kind of «u1a2b…@users…» for
+// every account, so the phone's list can't tell them apart. Hallway names each one after the person and their role
+// when it is created (and renames older ones once they are used, where the browser can), and remembers on this
+// phone which passkey belongs to which account so that, next time, the phone offers only that one.
+
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+
+/** «Ana Torres · Enfermería · LEAP»: what the phone shows for this account's passkey. */
+export const passkeyLabel = (me) => [me.user.full_name, roleLabel(me.user.role), me.school?.name].filter(Boolean).join(' · ');
+
+/**
+ * Runs fn (a passkey ceremony done by Supabase's library) with the browser's passkey calls adjusted for this account:
+ * create() gets the person's name instead of the internal address; get() offers only the passkeys this phone knows
+ * are this account's. Returns fn's result and the credential the browser gave back.
+ */
+async function withPasskeyCalls(me, fn) {
+  const creds = navigator.credentials;
+  const create = CredentialsContainer.prototype.create.bind(creds);
+  const get = CredentialsContainer.prototype.get.bind(creds);
+  let credential = null;
+  const label = passkeyLabel(me);
+  creds.create = async (opts) => {
+    if (opts?.publicKey?.user) opts = { ...opts, publicKey: { ...opts.publicKey, user: { ...opts.publicKey.user, name: label, displayName: label } } };
+    credential = await create(opts);
+    return credential;
+  };
+  creds.get = async (opts) => {
+    const known = (local('passkey-creds', me.user.id) || '').split(',').filter(Boolean);
+    if (opts?.publicKey && known.length && !opts.publicKey.allowCredentials?.length) {
+      opts = { ...opts, publicKey: { ...opts.publicKey, allowCredentials: known.map((id) => ({ type: 'public-key', id: fromB64url(id) })) } };
+    }
+    credential = await get(opts);
+    return credential;
+  };
+  try {
+    return { result: await fn(), credential };
+  } finally {
+    // Back to the browser's own.
+    delete creds.create;
+    delete creds.get;
+  }
+}
+
+/** This phone remembers the passkey as this account's, and the phone's list shows the person's name for it. */
+function knowPasskey(me, credential) {
+  if (!credential?.rawId) return;
+  const id = b64url(credential.rawId);
+  const known = new Set((local('passkey-creds', me.user.id) || '').split(',').filter(Boolean));
+  known.add(id);
+  local('passkey-creds', me.user.id, [...known].slice(-5).join(','));
+  // Older passkeys (named with the internal address): renamed in the phone's list where the browser allows it.
+  const handle = credential.response?.userHandle;
+  const label = passkeyLabel(me);
+  if (handle && typeof PublicKeyCredential !== 'undefined' && PublicKeyCredential.signalCurrentUserDetails) {
+    PublicKeyCredential.signalCurrentUserDetails({ rpId: location.hostname, userId: b64url(handle), name: label, displayName: label }).catch(() => {});
+  }
+}
+
+/** A passkey this phone had as this account's, but it was another account's: forgotten here. */
+function forgetPasskey(me, credential) {
+  if (!credential?.rawId) return;
+  const id = b64url(credential.rawId);
+  const known = (local('passkey-creds', me.user.id) || '').split(',').filter((x) => x && x !== id);
+  local('passkey-creds', me.user.id, known.length ? known.join(',') : null);
+}
+
 export async function addPasskey(me) {
   if (!passkeysHere()) throw new Error(`Las passkeys se crean desde ${PASSKEY_HOST}, en un navegador que las acepte.`);
   const before = new Set((await listPasskeys()).map((p) => p.id));
-  const { data, error } = await sb.auth.registerPasskey();
+  const { result: { data, error }, credential } = await withPasskeyCalls(me, () => sb.auth.registerPasskey());
   if (error) throw new Error(passkeyError(error));
+  knowPasskey(me, credential);
   const id = data?.id || (await listPasskeys()).find((p) => !before.has(p.id))?.id;
   if (id) {
     local('passkey', me.user.id, id);
@@ -338,10 +407,17 @@ export async function addPasskey(me) {
  */
 export async function checkPasskey(me) {
   const { data: before } = await sb.auth.getSession();
-  const { data, error } = await sb.auth.signInWithPasskey();
-  if (error) throw new Error(passkeyError(error));
+  const known = local('passkey-creds', me.user.id);
+  const { result: { data, error }, credential } = await withPasskeyCalls(me, () => sb.auth.signInWithPasskey());
+  if (error) {
+    // The phone offered only the passkey it had as this account's and it wasn't there anymore (removed or replaced):
+    // next time it offers all of them.
+    if (known) local('passkey-creds', me.user.id, null);
+    throw new Error(passkeyError(error));
+  }
   const user = data?.user || data?.session?.user;
   if (user?.id !== me.user.id) {
+    forgetPasskey(me, credential);
     const old = before.session;
     if (old) await sb.auth.setSession({ access_token: old.access_token, refresh_token: old.refresh_token }).catch(() => {});
     const other = read().find((a) => a.id === user?.id);
@@ -349,6 +425,7 @@ export async function checkPasskey(me) {
       ? `Esa passkey es de la cuenta de ${other.name}. Elige la de ${me.user.full_name}.`
       : `Esa passkey es de otra cuenta. Elige la de ${me.user.full_name}.`);
   }
+  knowPasskey(me, credential);
   rememberStep(me.user.id, 'passkey');
 }
 
