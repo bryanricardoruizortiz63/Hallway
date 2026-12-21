@@ -429,10 +429,15 @@ export async function checkPasskey(me) {
   rememberStep(me.user.id, 'passkey');
 }
 
-/** Removes a passkey from the account (its device can't use it anymore). */
-export async function removePasskey(me, passkeyId) {
-  const { error } = await sb.auth.passkey.delete({ passkeyId });
-  if (error) throw new Error('No se pudo quitar la passkey. Revisa tu internet e inténtalo de nuevo.');
+/**
+ * Removes a passkey from the account (its device can't use it anymore). An Admin does it through the server, without
+ * the authenticator app's code.
+ */
+export async function removePasskey(me, passkeyId, { admin = false } = {}) {
+  const { error } = admin
+    ? await sb.rpc('admin_remove_second_step', { p_user: me.user.id, p_passkey: passkeyId, p_totp: false })
+    : await sb.auth.passkey.delete({ passkeyId });
+  if (error) throw new Error(admin && error.message ? error.message : 'No se pudo quitar la passkey. Revisa tu internet e inténtalo de nuevo.');
   if (local('passkey', me.user.id) === passkeyId) local('passkey', me.user.id, null);
 }
 
@@ -461,6 +466,16 @@ export async function startAuthenticator(me) {
   qr.addData(uri);
   qr.make();
   return { factorId: data.id, qr: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: 'Código QR para la app de autenticación' }), secret: data.totp.secret, issuer, account };
+}
+
+/**
+ * An Admin removes the authenticator app from their own account (for example, when its code is another account's): then
+ * a passkey can be added without the code. The session is refreshed so it no longer asks for it.
+ */
+export async function removeOwnAuthenticator(me) {
+  const { error } = await sb.rpc('admin_remove_second_step', { p_user: me.user.id, p_passkey: null, p_totp: true });
+  if (error) throw new Error(error.message || 'No se pudo quitar. Inténtalo de nuevo.');
+  await sb.auth.refreshSession().catch(() => {});
 }
 
 /** Checks the 6-digit code; the session then counts as verified today. */

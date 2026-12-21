@@ -21,7 +21,7 @@ import {
 } from '../pwa.js';
 import { go, homePath, logout, setUnread, state } from '../store.js';
 import {
-  PASSKEY_HOST, addAccount, addPasskey, passkeyLabel, cancelCode, checkCode, checkPasskey, codeGiven, lastStep, needsCodeForPasskeys, passkeyHere, passkeysHere, rememberStep,
+  PASSKEY_HOST, addAccount, addPasskey, passkeyLabel, removeOwnAuthenticator, cancelCode, checkCode, checkPasskey, codeGiven, lastStep, needsCodeForPasskeys, passkeyHere, passkeysHere, rememberStep,
   removePasskey, savedAccounts, secondSteps, startAuthenticator, switchAccount,
 } from '../accounts.js';
 
@@ -485,13 +485,17 @@ export async function profileView({ el }) {
  * Before adding or removing a passkey on an account with the authenticator app: its code, when this session hasn't
  * passed it yet (Supabase asks for it). False when the person closes the window.
  */
-async function codeFirst(steps) {
+async function codeFirst(steps, me = state.me) {
   if (!steps.totp || !(await needsCodeForPasskeys())) return true;
   const ok = await dialog({
     title: 'Primero, el código de tu app',
-    message: 'Para añadir o quitar passkeys, escribe el código de 6 números que te sale para Hallway en tu app de autenticación.',
+    message: `Para añadir o quitar passkeys, escribe el código de 6 números de tu app de autenticación para la cuenta de ${me.user.full_name}.`,
     body: html`<label class="field"><span>Código de 6 números</span>
-      <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required></label>`,
+      <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required></label>
+      ${savedAccounts().length > 1 ? html`<p class="hint">Si en la app tienes varias entradas «Hallway», cada una es de una cuenta: si el código no
+        funciona, prueba con la otra.</p>` : ''}
+      ${isAdmin(me.user) ? html`<p class="hint">¿No tienes el código? Como Admin, cierra esta ventana y toca <strong>Quitar</strong> en
+        «App de autenticación»: después añades la passkey sin código.</p>` : ''}`,
     confirmText: 'Verificar',
     onSubmit: (v) => checkCode(steps.totp.id, v.code),
   });
@@ -522,6 +526,7 @@ async function secondStepCard(slot, me) {
         <span class="item-main"><strong>App de autenticación</strong>
           <span class="item-sub">${steps.totp ? steps.totp.friendly_name || 'Hallway' : 'No configurada. Se configura la primera vez que te pide el código.'}</span></span>
         ${steps.totp ? html`<span class="tag tag-ok">Activa</span>` : ''}
+        ${steps.totp && isAdmin(me.user) ? html`<button type="button" class="btn btn-ghost-danger btn-sm" data-remove-totp>Quitar</button>` : ''}
       </div>
       ${steps.passkeys.map((f) => html`<div class="item">
         <span class="item-icon">${icon('fingerprint')}</span>
@@ -537,22 +542,36 @@ async function secondStepCard(slot, me) {
         : html`<button type="button" class="btn btn-secondary" data-add-passkey>${icon('fingerprint', 18)} Añadir passkey de este equipo</button>`
       : html`<p class="hint">Las passkeys se añaden desde <strong>${PASSKEY_HOST}</strong>, en un teléfono o computadora que las acepte.</p>`}`);
   $('[data-add-passkey]', slot)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    if (!(await codeFirst(steps))) return;
+    if (!(await codeFirst(steps, me))) return;
     await addPasskey(me);
     toast('Passkey añadida. La próxima vez puedes usarla en vez del código.', 'ok');
     await secondStepCard(slot, me);
   }));
+  // The Admin manages their own without the code (Supabase asks for it otherwise).
+  const admin = isAdmin(me.user);
+  $('[data-remove-totp]', slot)?.addEventListener('click', async () => {
+    const ok = await dialog({
+      title: '¿Quitar la app de autenticación?',
+      message: 'Ya no se usará su código para esta cuenta. Después puedes añadir una passkey sin código, y la app de autenticación se configura de nuevo la próxima vez que Hallway la pida (con un nombre claro para esta cuenta).',
+      confirmText: 'Quitar',
+      danger: true,
+      onSubmit: () => removeOwnAuthenticator(me),
+    });
+    if (!ok) return;
+    toast('Se quitó la app de autenticación.', 'ok');
+    await secondStepCard(slot, me);
+  });
   for (const b of slot.querySelectorAll('[data-remove-passkey]')) {
     b.addEventListener('click', async () => {
       const f = steps.passkeys.find((x) => x.id === b.dataset.removePasskey);
-      if (!(await codeFirst(steps))) return;
+      if (!admin && !(await codeFirst(steps))) return;
       const ok = await dialog({
         title: 'Quitar passkey',
         message: `«${passkeyName(f)}» ya no podrá usarse para la verificación en dos pasos.`,
         confirmText: 'Quitar',
         danger: true,
         doubleCheck: 'Si es la única forma que tienes de verificar, la próxima vez tendrás que configurar la app de autenticación.',
-        onSubmit: () => removePasskey(me, f.id),
+        onSubmit: () => removePasskey(me, f.id, { admin }),
       });
       if (!ok) return;
       toast('Passkey quitada', 'ok');
