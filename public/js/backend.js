@@ -1014,6 +1014,11 @@ export const setTicketMinutes = (id, minutes) => rpc('set_ticket_minutes', { p_i
  * A ticket entered by hand: { serviceId, requesterId | name, channel, at (ISO), room, severity, reason, note, outcome
  * (null: open), resolution, minutes }.
  */
+/** Soporte IT and its Teams chat: the link's state, saving it, a new key for the first flow, and a test post. */
+export const teamsLink = (serviceId) => rpc('teams_link', { p_service: serviceId });
+export const saveTeamsLink = (serviceId, enabled, postUrl) => rpc('save_teams_link', { p_service: serviceId, p_enabled: enabled, p_post_url: postUrl });
+export const newTeamsKey = (serviceId) => rpc('new_teams_key', { p_service: serviceId });
+export const testTeamsLink = (serviceId) => rpc('test_teams_link', { p_service: serviceId });
 export const createTicket = (v) =>
   rpc('create_ticket', {
     p_service_id: v.serviceId,

@@ -24,7 +24,7 @@ import {
   reliefDetailView,
 } from './views/alerts.js';
 import { newTurnView, returningDetailView, serviceFormFieldsView, serviceFormView, servicesView, turnDetailView, turnFormView, turnsView } from './views/turns.js';
-import { manualTicketView, myTicketsView, ticketsView } from './views/tickets.js';
+import { manualTicketView, myTicketsView, teamsLinkView, ticketsView } from './views/tickets.js';
 import { newVisitView, visitDetailView } from './views/visits.js';
 import { maintenanceDetailView, maintenanceView, newMaintenanceView } from './views/maintenance.js';
 import { bookingDetailView, bookingHistoryView, newBookingView, roomsView } from './views/rooms.js';
@@ -100,6 +100,7 @@ const ROUTES = [
   { re: /^\/turns\/tickets\/mine$/, view: myTicketsView, title: 'Tus tickets', back: true },
   { re: /^\/turns\/tickets\/(\d+)$/, view: ticketsView, title: 'Tickets', back: true },
   { re: /^\/turns\/tickets\/(\d+)\/new$/, view: manualTicketView, title: 'Ticket manual', back: true },
+  { re: /^\/turns\/tickets\/(\d+)\/teams$/, view: teamsLinkView, title: 'Conectar con Teams', back: true },
   { re: /^\/alerts\/visit\/new$/, view: newVisitView, title: 'Llegó una visita', allow: may('visitors'), back: true },
   { re: /^\/alerts\/visit\/(\d+)$/, view: visitDetailView, title: 'Visita', back: true },
   // Visits used to be in Turnos: the links of notices already sent still open them.
