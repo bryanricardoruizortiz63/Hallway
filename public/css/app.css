@@ -2036,6 +2036,31 @@ button.item:last-child {
 
 /* ---- Settings, profile, platform ----------------------------------------- */
 
+.teams-copy code {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.teams-body {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.teams-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+.teams-steps code {
+  overflow-wrap: anywhere;
+}
+
 .code-box {
   display: flex;
   align-items: center;

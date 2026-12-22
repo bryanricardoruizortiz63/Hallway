@@ -6,8 +6,9 @@
 //   * Ticket manual: for whoever couldn't ask in the app, or something that came another way (an email from a parent,
 //     a phone call…). It stays open in the line, or is entered already closed with what was done and how long it took.
 //   * Mis tickets: every ticket a person asked for, with what was done.
-import { createTicket, downloadXlsx, myTickets, servicesOverview, serviceTickets, ticketFilesFor, ticketPeople } from '../backend.js';
-import { $, busy, can, fmtDateTime, html, toast, todayStr } from '../lib.js';
+import { createTicket, downloadXlsx, myTickets, newTeamsKey, saveTeamsLink, servicesOverview, serviceTickets, teamsLink, testTeamsLink, ticketFilesFor, ticketPeople } from '../backend.js';
+import { $, busy, can, copyText, dialog, fmtDateTime, html, isAdmin, toast, todayStr } from '../lib.js';
+import { SUPABASE_KEY, SUPABASE_URL } from '../config.js';
 import { icon } from '../icons.js';
 import { go, state } from '../store.js';
 import { empty } from './common.js';
@@ -488,4 +489,144 @@ export async function myTicketsView({ el, isCurrent }) {
     render();
   });
   render();
+}
+
+// ---- Conectar con Teams (the IT support group chat) ------------------------------------------------------------------
+
+/** What the first flow sends (Power Automate's HTTP action): the key, the sender's email and the whole message. */
+const teamsBody = (key) => `{
+  "p_key": "${key}",
+  "p_email": "@{outputs('Perfil')?['body/mail']}",
+  "p_message": @{outputs('Mensaje')?['body']}
+}`;
+const TEAMS_SCHEMA = '{"type":"object","properties":{"text":{"type":"string"},"html":{"type":"string"}}}';
+
+/**
+ * #/turns/tickets/:service/teams: the service's link with its Teams group chat, made with two Power Automate flows.
+ * Teams → Hallway: each message of the chat becomes a ticket (or goes to the person's open one). Hallway → Teams:
+ * the ticket's news and what is written in its chat in the app are posted there.
+ */
+export async function teamsLinkView(ctx) {
+  const { el, params } = ctx;
+  const id = Number(params[0]);
+  const service = await supportService(id);
+  const me = state.me.user;
+  if (!service.serves && !isAdmin(me) && !can(me, 'services')) throw new Error(`Solo quien atiende ${service.name} lo conecta con Teams.`);
+  const inUrl = `${SUPABASE_URL}/rest/v1/rpc/teams_incoming`;
+  let key = null;
+
+  const render = async () => {
+    const link = await teamsLink(id);
+    const when = (at) => (at ? fmtDateTime(at) : 'todavía no');
+    const copyRow = (label, value, attr) => html`<div class="field"><span>${label}</span>
+      <div class="code-box teams-copy"><code class="mono">${value}</code>
+        <button type="button" class="btn btn-ghost btn-sm" data-copy="${attr}">${icon('copy', 16)} Copiar</button></div></div>`;
+    el.innerHTML = String(html`<div class="stack">
+      <p class="hint">Los pedidos que escriban en el chat de grupo de Teams de ${service.name} llegan aquí como tickets, y lo que contestes en
+        la app (y los cambios del ticket) se publica en ese mismo chat. Se conecta con dos flujos de Power Automate (necesita Premium).</p>
+
+      <section class="card stack">
+        <h2 class="card-title">${icon('link')} Conexión</h2>
+        <label class="toggle notify-row"><input type="checkbox" data-enabled ${link.enabled ? 'checked' : ''}>
+          <span class="toggle-ui"></span><span class="notify-text"><span>Conectado con Teams</span>
+          <small>Apágalo para dejar de crear tickets y de publicar en Teams, sin borrar los flujos.</small></span></label>
+        <div class="facts">
+          <div class="fact"><span>Último mensaje recibido de Teams</span><strong>${when(link.last_in_at)}</strong></div>
+          <div class="fact"><span>Último aviso enviado a Teams</span><strong>${when(link.last_out_at)}</strong></div>
+          ${link.updated_by_name ? html`<div class="fact"><span>Lo cambió</span><strong>${link.updated_by_name} · ${fmtDateTime(link.updated_at)}</strong></div>` : ''}
+        </div>
+      </section>
+
+      <section class="card stack">
+        <h2 class="card-title">${icon('key')} 1. La clave</h2>
+        <p class="hint">El primer flujo la envía con cada mensaje: sin ella, nadie más puede crear tickets aquí. Se muestra una sola vez.</p>
+        ${key
+          ? html`${copyRow('Tu clave (guárdala en el flujo ahora)', key, 'key')}`
+          : html`<p class="hint">${link.has_key ? 'Ya hay una clave. Si creas otra, la anterior deja de funcionar y tendrás que cambiarla en el flujo.' : 'Todavía no hay clave.'}</p>`}
+        <button type="button" class="btn btn-secondary" data-new-key>${icon('key', 18)} ${link.has_key ? 'Crear una clave nueva' : 'Crear la clave'}</button>
+      </section>
+
+      <section class="card stack">
+        <h2 class="card-title">${icon('download')} 2. Flujo «De Teams a Hallway»</h2>
+        <ol class="teams-steps">
+          <li>En Power Automate: <strong>Crear › Flujo de nube automatizado</strong>. Desencadenador de Microsoft Teams
+            <strong>«Cuando se agrega un nuevo mensaje de chat»</strong>; elige el chat de grupo de ${service.name}.</li>
+          <li>Acción de Microsoft Teams <strong>«Obtener detalles del mensaje»</strong>: el mensaje es el «Id. de mensaje» del desencadenador,
+            tipo <strong>Chat</strong> y el mismo chat. Cámbiale el nombre a <strong>Mensaje</strong>.</li>
+          <li>Acción de Office 365 Users <strong>«Obtener perfil de usuario (V2)»</strong>: en Usuario pon la expresión
+            <code class="mono">outputs('Mensaje')?['body/from/user/id']</code>. Cámbiale el nombre a <strong>Perfil</strong>.
+            Así el ticket queda a nombre de su cuenta de Hallway (por el correo).</li>
+          <li>Acción <strong>HTTP</strong>: método <strong>POST</strong>, con esta dirección, estos encabezados y este cuerpo.
+            En la acción HTTP, en <strong>Configurar ejecución posterior</strong>, marca también «ha fallado» en «Perfil»: si alguien no
+            tiene correo, el ticket se crea igual con su nombre de Teams.</li>
+        </ol>
+        ${copyRow('URI', inUrl, 'in-url')}
+        ${copyRow('Encabezado «apikey»', SUPABASE_KEY, 'apikey')}
+        ${copyRow('Encabezado «Content-Type»', 'application/json', 'ctype')}
+        <div class="field"><span>Cuerpo</span><pre class="teams-body mono">${teamsBody(key || 'PEGA AQUÍ TU CLAVE')}</pre>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy="body">${icon('copy', 16)} Copiar el cuerpo</button></div>
+      </section>
+
+      <section class="card stack">
+        <h2 class="card-title">${icon('send')} 3. Flujo «De Hallway a Teams»</h2>
+        <ol class="teams-steps">
+          <li><strong>Crear › Flujo de nube instantáneo</strong> con el desencadenador <strong>«Cuando se recibe una solicitud HTTP»</strong>
+            («Quién puede desencadenar el flujo»: cualquier usuario). En «Esquema JSON del cuerpo de la solicitud» pega este esquema.</li>
+          <li>Acción de Microsoft Teams <strong>«Publicar un mensaje en un chat o canal»</strong>: publicar como <strong>Usuario</strong>,
+            en <strong>Chat de grupo</strong>, el chat de ${service.name}; en Mensaje elige <strong>html</strong>.</li>
+          <li>Guarda el flujo, copia la <strong>URL de HTTP POST</strong> del desencadenador y pégala aquí.</li>
+        </ol>
+        ${copyRow('Esquema JSON', TEAMS_SCHEMA, 'schema')}
+        <label class="field"><span>URL de HTTP POST del flujo</span>
+          <input data-post-url type="url" inputmode="url" autocomplete="off"
+            placeholder="${link.has_url ? 'Ya está guardada (pega otra para cambiarla)' : 'https://…logic.azure.com/workflows/…'}"></label>
+        <div class="button-row">
+          <button type="button" class="btn btn-primary" data-save>${icon('check', 18)} Guardar</button>
+          <button type="button" class="btn btn-secondary" data-test ${link.has_url && link.enabled ? '' : 'disabled'}>${icon('send', 18)} Enviar una prueba a Teams</button>
+        </div>
+      </section>
+
+      <section class="card stack">
+        <h2 class="card-title">${icon('chat')} Cómo se usa</h2>
+        <ul class="teams-steps">
+          <li>Quien escribe en el chat y no tiene un ticket abierto de Teams abre uno nuevo («Pedido por Teams»). Sus mensajes siguientes
+            van al chat de ese ticket.</li>
+          <li>Para contestar desde Teams, usa <strong>Responder</strong> sobre su mensaje, o escribe el número: <strong>#51</strong>.
+            Tus otros mensajes del chat no pasan a Hallway.</li>
+          <li>Lo que escribas en el ticket desde la app, y cuando lo recibes, vas en camino o lo resuelves, se publica en el chat
+            con «🎫 #51».</li>
+        </ul>
+      </section>
+    </div>`);
+
+    const copies = { key, 'in-url': inUrl, apikey: SUPABASE_KEY, ctype: 'application/json', schema: TEAMS_SCHEMA, body: teamsBody(key || 'PEGA AQUÍ TU CLAVE') };
+    for (const b of el.querySelectorAll('[data-copy]')) b.addEventListener('click', () => copyText(copies[b.dataset.copy]));
+    $('[data-new-key]', el).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      if (link.has_key && !(await dialog({
+        title: '¿Crear una clave nueva?',
+        message: 'La clave anterior deja de funcionar: el flujo «De Teams a Hallway» no creará tickets hasta que pegues la nueva en su cuerpo.',
+        confirmText: 'Crear clave nueva',
+        danger: true,
+      }))) return;
+      key = await newTeamsKey(id);
+      await render();
+      toast('Clave creada: cópiala en el cuerpo del flujo.', 'ok');
+    }));
+    $('[data-save]', el).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      const url = $('[data-post-url]', el).value.trim();
+      await saveTeamsLink(id, $('[data-enabled]', el).checked, url || null);
+      toast('Guardado', 'ok');
+      await render();
+    }));
+    $('[data-enabled]', el).addEventListener('change', (e) => busy(e.currentTarget, async () => {
+      await saveTeamsLink(id, e.target.checked, null);
+      toast(e.target.checked ? 'Conectado con Teams' : 'Conexión con Teams apagada', 'ok');
+      await render();
+    }));
+    $('[data-test]', el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      await testTeamsLink(id);
+      toast('Prueba enviada: debe salir en el chat de Teams en unos segundos.', 'ok');
+    }));
+  };
+  await render();
 }

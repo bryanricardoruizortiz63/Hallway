@@ -73,7 +73,7 @@ const supportTitle = (t) => t.reason || 'Pedido de ayuda';
 /** «Ticket #12». */
 export const ticketNo = (t) => (t.ticket_no ? `Ticket #${t.ticket_no}` : 'Ticket');
 /** How a ticket came. */
-export const CHANNELS = { app: 'Hallway (la app)', email: 'Correo electrónico', phone: 'Teléfono', in_person: 'En persona', other: 'Otro' };
+export const CHANNELS = { app: 'Hallway (la app)', email: 'Correo electrónico', phone: 'Teléfono', in_person: 'En persona', other: 'Otro', teams: 'Teams' };
 /** Where help is needed, as typed: "204" → "Salón 204"; "Biblioteca" stays. */
 export const placeText = (room) => (room ? (/^\d/.test(room) ? `Salón ${room}` : room) : null);
 /** How a closed turn ended, with who closed it: «Cancelado por Ana Torres», «Cerrado por el sistema». */
@@ -830,6 +830,7 @@ function serviceActions(service) {
     service.medication && [`#/medication/${service.id}`, 'pill', 'Medicamentos', 'Los estudiantes que se medican y su hora'],
     support && [`#/turns/tickets/${service.id}/new`, 'plus', 'Ticket manual', 'Para un correo, una llamada o quien no pudo pedirlo'],
     support && [`#/turns/tickets/${service.id}`, 'search', 'Buscar tickets y reporte', 'Por fecha, problema, persona o estado; Excel o PDF'],
+    support && [`#/turns/tickets/${service.id}/teams`, 'chat', 'Conectar con Teams', 'Los pedidos del chat de Teams llegan como tickets'],
     [`#/turns/panel/${service.id}`, 'chart', 'Panel y Excel', support ? 'Números y gráficas de los tickets' : 'Números y gráficas de los turnos'],
   ].filter(Boolean);
 }
